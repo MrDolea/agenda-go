@@ -50,7 +50,7 @@ const CATS = [
   { id: 'max', n: 'Dinamax', c: '#e879f9', types: ['max-mondays', 'max-battles'] },
   { id: 'pvp', n: 'Liga de Combates', c: '#60a5fa', types: ['go-battle-league'] },
   { id: 'research', n: 'Investigación', c: '#2dd4bf', types: ['research', 'timed-research', 'special-research', 'research-day', 'research-breakthrough', 'go-pass', 'choose-your-path'] },
-  { id: 'event', n: 'Eventos', c: '#a78bfa', types: [] },
+  { id: 'event', n: 'Eventos', c: '#d8d3c7', types: [] },
 ];
 const catOf = (type) => CATS.find((c) => c.types.includes(type)) || CATS.at(-1);
 const LABEL = { 'raid-hour': 'Hora de incursiones', 'raid-day': 'Día de incursiones', 'raid-weekend': 'Finde de incursiones', 'elite-raids': 'Incursiones élite', 'max-mondays': 'Lunes Max', 'max-battles': 'Combates Max', 'timed-research': 'Investigación temporal', 'special-research': 'Investigación especial', 'research-day': 'Día de investigación', 'go-pass': 'Pase GO', 'choose-your-path': 'Elige tu ruta', season: 'Temporada', 'pokemon-go-tour': 'GO Tour', 'bonus-hour': 'Hora de bonus', 'hatch-day': 'Día de eclosión', event: 'Evento' };
