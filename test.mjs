@@ -1,0 +1,90 @@
+// Comprobación de los cálculos con valores conocidos del juego. Uso: node test.mjs
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import * as C from './calc.js';
+
+const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+C.init(JSON.parse(read('./data.json')));
+const sp = C.species;
+const near = (a, b) => assert(Math.abs(a - b) < 1e-9, `${a} ≉ ${b}`);
+
+// Tipos
+near(C.eff('rock', ['fire', 'flying']), 2.56);
+near(C.eff('electric', ['ground']), 0.390625);
+near(C.eff('ground', ['flying', 'steel']), 0.625);
+assert.deepEqual(C.weaknesses(['fire', 'flying']).map((w) => w.t), ['rock', 'water', 'electric']);
+
+// PC y polvos: cifras públicas del juego
+assert.equal(C.calcCP(sp('mewtwo'), 15, 15, 15, 40), 4178);
+assert.equal(C.calcCP(sp('swampert'), 15, 15, 15, 40), 2974);
+assert.equal(C.dustCost({ lvl: 1 }, 40), 270000);
+assert.equal(C.dustCost({ lvl: 40 }, 50), 250000);
+assert.equal(C.dustCost({ lvl: 39, lu: 1 }, 40), 10000);
+
+// Nombres en títulos de eventos
+const ids = (t) => C.findSpecies(t).map((s) => s.id);
+assert.deepEqual(ids('Ho-Oh in 5-star Raid Battles'), ['ho_oh']);
+assert.deepEqual(ids('Mega Charizard X in Mega Raids'), ['charizard_mega_x']);
+assert.deepEqual(ids('Hisuian Growlithe'), ['growlithe_hisuian']);
+assert.deepEqual(ids('Treecko Community Day Classic'), ['treecko']);
+assert.deepEqual(ids('Lugia Raid Hour'), ['lugia']);
+assert.deepEqual(ids('Mr. Mime and Porygon-Z'), ['mr_mime', 'porygon_z']);
+assert.deepEqual(ids('GO Battle League: Great League and Holiday Cup'), []);
+
+// Incursión contra Ho-Oh (Fuego/Volador): la debilidad doble a Roca manda
+const boss = C.makeBoss(sp('ho_oh'));
+const gen = C.genericCounters(boss);
+assert(gen.top.every((r) => C.move(r.c).t === 'rock'), 'los mejores contra Ho-Oh usan Roca');
+assert(gen.mega?.sp.mg);
+
+// Importación del CSV de ejemplo (formato Poke Genie)
+const { mons, skipped, hasShiny } = C.importMons(read('./ejemplo.csv'));
+assert.equal(skipped.length, 0);
+assert.equal(mons.length, 38);
+assert.equal(hasShiny, false);
+const swampert = mons.find((m) => m.sp === 'swampert');
+assert.deepEqual([swampert.f, swampert.c1, swampert.c2, swampert.fav, swampert.lvl], ['MUD_SHOT', 'HYDRO_CANNON', 'EARTHQUAKE', 1, 40]);
+assert(mons.find((m) => m.sp === 'mewtwo').sh && mons.find((m) => m.sp === 'zubat').lu);
+assert(mons.some((m) => m.sp === 'meowth_alolan') && mons.some((m) => m.sp === 'growlithe_hisuian'));
+// separador ; y comillas, y nivel deducido del PC
+const alt = C.importMons('Name;Atk IV;Def IV;Sta IV;CP\n"Swampert";15;15;15;2974\n');
+assert.deepEqual([alt.mons[0].sp, alt.mons[0].lvl], ['swampert', 40]);
+assert.throws(() => C.importMons('foo,bar\n1,2\n'), /columnas/);
+
+// Equipo ideal: 6, una mega como mucho, Roca arriba y Cranidos como evolución que entraría
+const { team, mega, evolve } = C.raidTeam(boss, mons);
+assert.equal(team.length, 6);
+assert(team.filter((r) => r.isMega).length <= 1 && mega);
+assert.equal(C.move(team[0].c).t, 'rock');
+assert(new Set(team.map((r) => r.m)).size === 6, 'sin repetir Pokémon');
+assert(evolve.some((r) => r.evo.sp.id === 'rampardos'));
+
+// PvP: el encaje nunca pasa del 100 % y algún IV lo alcanza
+const azu = sp('azumarill');
+let max = 0;
+for (let a = 0; a < 16; a++) for (let d = 0; d < 16; d++) for (let s = 0; s < 16; s++) max = Math.max(max, C.pvpFit(azu, { a, d, s, lvl: 1 }, 1500).pct);
+near(max, 100);
+assert.equal(C.pvpFit(azu, { a: 15, d: 15, s: 15, lvl: 50 }, 1500), null); // ya supera 1500 PC
+
+// Gestión de cuenta
+const an = C.analyze(mons);
+const names = (list) => list.map((x) => `${x.sp.id}:${x.m.a}/${x.m.d}/${x.m.s}`);
+assert(names(an.transfer).includes('pidgey:0/2/1'), 'el Pidgey malo se transfiere');
+assert(!an.transfer.some((x) => x.m.lu || x.m.fav || x.sp.k), 'nunca con suerte, favoritos ni legendarios');
+assert(!names(an.transfer).includes('treecko:15/15/14'), 'el mejor de su especie se queda');
+assert(an.evolve.some((x) => x.sp.id === 'cranidos' && x.to.id === 'rampardos' && x.candy > 0));
+assert(an.power.every((x) => x.dust >= 0 && x.target >= x.m.lvl));
+
+if (process.argv.includes('-v')) {
+  console.log('Contra Ho-Oh, genérico:', gen.mega.sp.n, '|', gen.top.map((r) => r.sp.n + (r.sh ? ' oscuro' : '')).join(', '));
+  console.log('Tu equipo:', team.map((r) => `${r.sp.n} ${r.er.toFixed(1)}${r.tm ? ' (MT ' + C.move(r.tm.c).n + ')' : ''}`).join(', '));
+  console.log('Evolucionar:', evolve.map((r) => `${r.sp.n}→${r.evo.sp.n}`).join(', '));
+  for (const id of ['treecko', 'delibird', 'ho_oh', 'pidgey', 'beldum', 'marill', 'chingling', 'lugia', 'magikarp']) {
+    const u = C.usefulness(sp(id));
+    console.log(id, '| raid:', u.raid && `${u.raid.sp.n} nº${u.raid.rank} ${u.raid.type} rel ${u.raid.rel.toFixed(2)} → ${C.raidGrade(u.raid)}`, '| pvp:', u.pvp.map((p) => `${p.n} ${p.sp.n} nº${p.rank}`).join('; '));
+  }
+  console.log('Transferir:', names(an.transfer).join(', '));
+  console.log('Subir:', an.power.map((x) => `${x.sp.n} ${x.goal} →${x.target} ${x.dust}`).join(', '));
+  console.log('Evolucionar:', an.evolve.map((x) => `${x.sp.n}→${x.to.n} (${x.candy})`).join(', '));
+}
+console.log('OK: todas las comprobaciones pasan');

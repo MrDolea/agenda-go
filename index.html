@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agenda GO</title>
+<meta name="description" content="Calendario de eventos de Pokémon GO con consejos según tu colección.">
+<meta name="theme-color" content="#070a13">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="top-row">
+    <h1 class="brand">Agenda <span>GO</span></h1>
+    <p class="status" id="status" role="status"></p>
+    <button class="icon-btn" id="refresh" type="button" aria-label="Actualizar eventos"></button>
+  </div>
+  <div class="chips" id="chips" role="group" aria-label="Filtrar eventos por tipo"></div>
+</header>
+
+<main>
+  <section class="view" id="eventos" aria-label="Eventos">
+    <div class="list" id="list"></div>
+  </section>
+  <section class="view" id="cuenta" aria-label="Mi cuenta" hidden></section>
+  <footer class="credits">
+    Eventos: LeekDuck (vía ScrapedDuck). Meta PvP: PvPoke. Datos del juego: PokeMiners.<br>
+    App de fan, sin relación con Niantic ni The Pokémon Company.
+  </footer>
+</main>
+
+<nav class="tabbar" id="tabbar" aria-label="Secciones">
+  <a href="#eventos" data-view="eventos"></a>
+  <a href="#cuenta" data-view="cuenta"></a>
+</nav>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
