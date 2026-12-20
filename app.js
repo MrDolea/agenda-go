@@ -1,551 +1,543 @@
-// Interfaz: lista de eventos, detalle personalizado y gestión de cuenta. Los cálculos están en calc.js.
-import * as C from './calc.js';
-
-const FEED = 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/events.min.json';
-const ICONS = 'https://raw.githubusercontent.com/PokeMiners/pogo_assets/master/Images/Pokemon/Addressable%20Assets/';
+// Pantallas de Agenda GO: cuatro pestañas y las fichas que se abren sobre ellas. Datos y estado en core.js.
+import { C, S, esc, fmtN, fmtK, store, TYPE_ES, TYPE_COLOR, typeIcon, spriteUrl, CATS, WHAT, TIPS, bonusParts, faces, title, kind, tierTag, bossKey, range, startText, span, isLive, isOpen, progress, weight, featured, longDay, dayKey, refresh, analysis, monIndex, setMons, wipe, dropUnknown, pct, bossInfo, typeInfo, verdict } from './core.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-// Todo texto que viene de fuera (calendario, CSV) pasa por aquí antes de entrar en el HTML.
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const safeUrl = (u) => (/^https:\/\/[^\s"'()<>\\]+$/.test(u || '') ? u : '');
-const fmtN = (n) => Math.round(n).toLocaleString('es-ES');
-const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
-  del(k) { try { localStorage.removeItem(k); } catch { /* sin almacenamiento */ } },
-};
+const view = $('#view');
+const detail = $('#detail');
+const ui = { filter: store.get('ago.filter', 'all'), seg: 'power', type: '', q: '', sort: 'cp', lim: 0, limAll: 30 }; // lim 0: la limpieza va en una fila; al pedir más pasa a cuadrícula
 
 const PATHS = {
-  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
-  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  hoy: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>',
+  eventos: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  incursiones: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  coleccion: '<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
-  chevron: '<path d="m6 9 6 6 6-6"/>',
-  spark: '<path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z"/>',
+  back: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  power: '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
+  evolve: '<path d="m7 11 5-5 5 5"/><path d="m7 18 5-5 5 5"/>',
+  transfer: '<path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 12 4 4-4 4"/><path d="M21 16H7"/>',
+  keep: '<path d="m5 12 5 5 9-10"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+  clover: '<path d="M16.17 7.83 2 22"/><path d="M4.02 12a2.827 2.827 0 1 1 3.81-4.17A2.827 2.827 0 1 1 12 4.02a2.827 2.827 0 1 1 4.17 3.81A2.827 2.827 0 1 1 19.98 12a2.827 2.827 0 1 1-3.81 4.17A2.827 2.827 0 1 1 12 19.98a2.827 2.827 0 1 1-4.17-3.81A1 1 0 1 1 4 12"/><path d="m7.83 7.83 8.34 8.34"/>',
 };
 const ico = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
-
-const TYPE_ES = { normal: 'Normal', fighting: 'Lucha', flying: 'Volador', poison: 'Veneno', ground: 'Tierra', rock: 'Roca', bug: 'Bicho', ghost: 'Fantasma', steel: 'Acero', fire: 'Fuego', water: 'Agua', grass: 'Planta', electric: 'Eléctrico', psychic: 'Psíquico', ice: 'Hielo', dragon: 'Dragón', dark: 'Siniestro', fairy: 'Hada' };
-const TYPE_COLOR = { normal: '#9fa19f', fighting: '#ff8000', flying: '#81b9ef', poison: '#9141cb', ground: '#915121', rock: '#afa981', bug: '#91a119', ghost: '#704170', steel: '#60a1b8', fire: '#e62829', water: '#2980ef', grass: '#3fa129', electric: '#fac000', psychic: '#ef4179', ice: '#3dcef3', dragon: '#5060e1', dark: '#624d4e', fairy: '#ef70ef' };
-const typeChip = (t, extra = '') => `<span class="type" style="--tc:${TYPE_COLOR[t]}">${TYPE_ES[t]}${extra && ` <b>${extra}</b>`}</span>`;
-const types = (sp) => `<span class="types">${sp.t.map((t) => typeChip(t)).join('')}</span>`;
-const pill = (text, cls = '') => `<span class="pill ${cls}">${text}</span>`;
-
-const FORM_ICON = [['mega_x', 'MEGA_X'], ['mega_y', 'MEGA_Y'], ['mega', 'MEGA'], ['primal', 'PRIMAL'], ['alolan', 'ALOLA'], ['galarian', 'GALARIAN'], ['hisuian', 'HISUIAN'], ['paldean', 'PALDEA']];
-const monIcon = (sp, src) => {
-  const base = `${ICONS}pm${sp.dex}.icon.png`;
-  const form = FORM_ICON.find(([k]) => sp.id.endsWith('_' + k));
-  return `<img class="ico" src="${esc(safeUrl(src) || (form ? `${ICONS}pm${sp.dex}.f${form[1]}.icon.png` : base))}" data-fb="${base}" alt="" loading="lazy" width="56" height="56">`;
+// Marca con significado (oscuro, shiny, con suerte): lleva nombre para los lectores de pantalla.
+const mark = (n, label) => `<svg class="i" viewBox="0 0 24 24" role="img" aria-label="${label}">${PATHS[n]}</svg>`;
+const DARK = mark('flame', 'Oscuro');
+const sprite = (sp, src, cls = 'sp') => {
+  const u = spriteUrl(sp, src);
+  return `<img class="${cls}" src="${esc(u.src)}" data-fb="${esc(u.fb)}" alt="" loading="lazy" decoding="async">`;
 };
+const tyIcon = (t, size = 20) => `<img src="${typeIcon(t)}" width="${size}" height="${size}" alt="${TYPE_ES[t]}" loading="lazy">`;
+const typeChips = (sp) => sp.t.map((t) => `<span class="ty">${tyIcon(t)}${TYPE_ES[t]}</span>`).join('');
+const sec = (h, body, side = '') => `<section class="sec"><div class="sl"><h2>${h}</h2>${side}</div>${body}</section>`;
+const rail = (items, fx) => `<div class="rail${fx ? ' fx' : ''}">${items.join('')}</div>`;
+const tips = (list) => `<ul class="tips">${list.map(([i, t]) => `<li>${ico(i)}<span>${t}</span></li>`).join('')}</ul>`;
+const moves = (r) => `${esc(C.move(r.f).n)} · ${esc(C.move(r.c).n)}`;
 
-// ---------- Tipos de evento ----------
-const CATS = [
-  { id: 'community', n: 'Día de la Comunidad', c: '#34d399', types: ['community-day'] },
-  { id: 'raids', n: 'Incursiones', c: '#fb7185', types: ['raid-battles', 'raid-hour', 'raid-day', 'raid-weekend', 'elite-raids'] },
-  { id: 'spotlight', n: 'Hora destacada', c: '#fbbf24', types: ['pokemon-spotlight-hour', 'bonus-hour'] },
-  { id: 'max', n: 'Dinamax', c: '#e879f9', types: ['max-mondays', 'max-battles'] },
-  { id: 'pvp', n: 'Liga de Combates', c: '#60a5fa', types: ['go-battle-league'] },
-  { id: 'research', n: 'Investigación', c: '#2dd4bf', types: ['research', 'timed-research', 'special-research', 'research-day', 'research-breakthrough', 'go-pass', 'choose-your-path'] },
-  { id: 'event', n: 'Eventos', c: '#d8d3c7', types: [] },
-];
-const catOf = (type) => CATS.find((c) => c.types.includes(type)) || CATS.at(-1);
-const LABEL = { 'raid-hour': 'Hora de incursiones', 'raid-day': 'Día de incursiones', 'raid-weekend': 'Finde de incursiones', 'elite-raids': 'Incursiones élite', 'max-mondays': 'Lunes Max', 'max-battles': 'Combates Max', 'timed-research': 'Investigación temporal', 'special-research': 'Investigación especial', 'research-day': 'Día de investigación', 'go-pass': 'Pase GO', 'choose-your-path': 'Elige tu ruta', season: 'Temporada', 'pokemon-go-tour': 'GO Tour', 'bonus-hour': 'Hora de bonus', 'hatch-day': 'Día de eclosión', event: 'Evento' };
+// ---------- Carátulas ----------
+function tile(sp, o) {
+  const mega = /^Mega /.test(sp.n); // «Mega» va de etiqueta para que el nombre quepa
+  const tag = (mega ? 'Mega' : '') + (o.tag || '');
+  return `<a class="tile" href="${o.href}" style="--tc:${TYPE_COLOR[o.type || sp.t[0]]}"${o.boss ? ` data-boss="${o.boss}"` : ''}>${sprite(sp, o.img)}${tag ? `<span class="tg">${tag}</span>` : ''}<span class="r"${o.chip == null ? ' hidden' : ''}>${o.chip ?? ''}</span><span class="m"><b>${esc(mega ? sp.n.slice(5) : sp.n)}</b>${o.sub ? `<span>${o.sub}</span>` : ''}</span></a>`;
+}
+// La puntuación de tu equipo contra cada jefe se calcula después de pintar (ver fillScores).
+const bossTile = (b) => tile(b.sp, { href: `#j/${bossKey(b)}`, img: b.img, tag: (b.tier === 'mega' ? '' : tierTag(b.tier)) + (b.shadow ? DARK : ''), boss: S.mons.length ? bossKey(b) : '', sub: `Débil a ${C.weaknesses(b.sp.t).slice(0, 2).map((w) => tyIcon(w.t, 16)).join('')}` });
+// Fila de la pestaña Incursiones: el jefe, a qué es débil y las caras de tu equipo (o de los mejores del juego), que se rellenan después.
+const bossRow = (b) => `<a class="brow" href="#j/${bossKey(b)}" data-boss="${bossKey(b)}" style="--tc:${TYPE_COLOR[b.sp.t[0]]}"><span class="ps">${sprite(b.sp, b.img)}</span>
+  <span class="bi"><b>${esc(b.sp.n)}${b.shadow ? ` oscuro · ${tierTag(b.tier)}` : ''}</b><span class="ws">Débil a ${C.weaknesses(b.sp.t).slice(0, 5).map((w) => tyIcon(w.t, 18)).join('')}</span><span class="tm"></span></span><span class="r" hidden></span></a>`;
+function teamTile(r, ref) {
+  const i = r.m ? monIndex().get(r.m) : null;
+  const dark = r.m ? r.m.sh : r.sh;
+  return tile(r.sp, { href: i != null ? `#p/${i}` : `#s/${r.sp.id}/${dark ? 's' : ''}`, type: C.move(r.c).t, chip: `${pct(r, ref)} %`, tag: dark ? DARK : '', sub: esc(C.move(r.c).n) });
+}
+const upSub = (x) => `PC ${fmtN(x.m.cp)} · nv ${String(x.target).replace('.', ',')}`;
+const monTile = (m, o) => tile(o.sp || C.species(m.sp), { href: `#p/${monIndex().get(m)}`, tag: (m.sh ? DARK : '') + (m.lu ? mark('clover', 'Con suerte') : ''), ...o });
 
-const WHAT = {
-  'community-day': 'Tres horas con un Pokémon apareciendo en masa: shiny mucho más probable, bonus de captura y un ataque exclusivo si lo evolucionas durante el evento.',
-  'raid-battles': 'Cambia el jefe de las incursiones. Es la ventana para conseguirlo con buenos IV y acumular sus caramelos XL.',
-  'raid-hour': 'Una hora, de 18:00 a 19:00, en la que casi todos los gimnasios tienen el mismo jefe de cinco estrellas.',
-  'raid-day': 'Unas horas de incursiones continuas del mismo jefe, con pases gratis extra y más probabilidad de shiny.',
-  'raid-weekend': 'Un fin de semana con el mismo jefe en la mayoría de gimnasios.',
-  'elite-raids': 'Incursiones de máxima dificultad que solo se pueden hacer en persona y a horas fijas.',
-  'pokemon-spotlight-hour': 'Una hora, de 18:00 a 19:00, con un único Pokémon apareciendo por todas partes y un bonus activo.',
-  'bonus-hour': 'Una hora con un bonus activo para todo el mundo.',
-  'max-mondays': 'Cada lunes de 18:00 a 19:00 el mismo Pokémon Dinamax ocupa todos los Puntos de Poder.',
-  'max-battles': 'Combates Max contra un jefe Dinamax o Gigamax. Solo luchan tus Pokémon con Dinamax.',
-  'go-battle-league': 'Rotación de la Liga de Combates GO: cambian las ligas y copas en las que puedes jugar.',
-  research: 'Tareas de investigación con encuentros y recompensas.',
-  'timed-research': 'Investigación temporal: las tareas y sus recompensas caducan cuando termina.',
-  'special-research': 'Investigación especial con historia y recompensas; no caduca una vez la tienes.',
-  'research-day': 'Unas horas con tareas de campo especiales en las Poképaradas, que llevan a un Pokémon concreto.',
-  'go-pass': 'Pase GO: ganas puntos jugando y vas desbloqueando recompensas por rangos.',
-  'choose-your-path': 'Investigación en la que eliges ruta: cada camino da encuentros y bonus distintos.',
-  'pokemon-go-tour': 'El evento grande del año: apariciones por hábitats, incursiones especiales y shinies nuevos.',
-  'hatch-day': 'Unas horas en las que el Pokémon protagonista sale con mucha más frecuencia de los huevos, con más opciones de shiny.',
-  season: 'Una temporada dura unos tres meses y decide qué aparece en la naturaleza, los huevos y los bonus de fondo.',
-  default: 'Evento temático con sus propias apariciones, bonus e investigación.',
-};
-
-const TIPS = {
-  'community-day': ['Evoluciona durante el evento (suele valer hasta unas horas después) para conseguir el ataque exclusivo.', 'Guarda los de mejores IV sin evolucionar si aún no sabes para qué liga los quieres.', 'Activa incienso y Huevo Suerte o Trozo Estrella según el bonus del día.'],
-  'raid-battles': ['Prepara tu equipo ideal antes de entrar: el tipo de ataque pesa más que el PC.', 'Si el jefe te interesa para tu equipo, prioriza las incursiones con clima a favor: sale a nivel 25.'],
-  'raid-hour': ['Una hora da para 5–8 incursiones si vas en grupo: deja el equipo preparado antes.', 'Gasta primero el pase diario gratuito.'],
-  'raid-day': ['Suele dar pases gratis extra girando gimnasios: recógelos antes de empezar.', 'Con equipo preparado se hacen incursiones cada 4–5 minutos.'],
-  'pokemon-spotlight-hour': ['Es la hora más rentable para farmear el bonus: no pares a mirar IV, revisa después.'],
-  'max-mondays': ['Recoge partículas Max antes de las 18:00 para poder encadenar combates.'],
-  'max-battles': ['Lleva Pokémon con Dinamax o Gigamax del tipo al que el jefe es débil.'],
-  'go-battle-league': ['Las primeras tandas de la temporada dan el mejor encuentro de recompensa.'],
-  'timed-research': ['Mira las tareas el primer día: algunas piden cosas que llevan tiempo.'],
-  'hatch-day': ['Llega con huecos libres de huevos e incubadoras preparadas: solo cuentan los huevos recogidos durante el evento.'],
-  'go-pass': ['Los puntos diarios tienen tope: es mejor un poco cada día que todo al final.'],
-};
-
-const BONUS_ES = [
-  [/catch stardust/i, 'polvos por captura'], [/catch xp/i, 'PX por captura'], [/catch candy/i, 'caramelos por captura'],
-  [/transfer candy/i, 'caramelos por transferencia'], [/evolution xp/i, 'PX por evolución'], [/hatch distance/i, 'de distancia para eclosionar huevos'],
-  [/hatch stardust/i, 'polvos por eclosión'], [/hatch candy/i, 'caramelos por eclosión'], [/raid xp/i, 'PX por incursión'],
-  [/increased spawns/i, 'Más apariciones'], [/increased chance.*xl candy.*/i, 'Más probabilidad de caramelos XL'],
-];
-function bonusEs(text) {
-  const t = String(text).replace(/\*+$/, '').trim();
-  const timed = t.match(/^(\d+)-hour (incense|lure)/i);
-  if (timed) return `${/incense/i.test(timed[2]) ? 'Incienso' : 'Cebos'} de ${timed[1]} hora${timed[1] === '1' ? '' : 's'}`;
-  const hit = BONUS_ES.find(([re]) => re.test(t));
-  return hit ? t.replace(hit[0], hit[1]).replace(/(\d)\s*x\s/i, '$1× ') : t;
+function card(e, now) {
+  const live = isLive(e, now);
+  const f = faces(e).slice(0, 3);
+  return `<a class="card" href="#e/${esc(e.id)}">${e.img ? `<img class="art" src="${esc(e.img)}" alt="" loading="lazy" decoding="async">` : ''}
+    <span class="top">${live ? '<b class="live">En directo</b>' : `<span class="cat">${kind(e)}</span>`}${f.length ? `<span class="faces">${f.map((x) => sprite(x.sp, x.img)).join('')}</span>` : ''}</span>
+    <span class="bt"><b>${esc(title(e))}</b><span>${live ? `${kind(e)} · ${e.end ? `quedan ${span(e.end - now)}` : 'en curso'}` : esc(startText(e))}</span></span>
+    ${live && e.start && e.end ? `<span class="pg"><i style="--p:${progress(e, now).toFixed(3)}"></i></span>` : ''}</a>`;
 }
 
-// ---------- Estado ----------
-let EVENTS = [];
-let MONS = store.get('ago.mons', []);
-let META = store.get('ago.meta', {});
-let filter = store.get('ago.filter', 'all');
-let accTab = 'transfer';
-let accLimit = 40;
-let msg = null;
-let analysis = null;
-const getAnalysis = () => (analysis ||= C.analyze(MONS));
+// ---------- Hoy ----------
+const bossOf = (e) => {
+  const b = e.bosses.find((x) => x.sp);
+  return b && (S.raids.find((r) => r.sp === b.sp && r.shadow === !!b.shadow) || b);
+};
+const skeleton = '<div class="sk hero"></div><div class="sk line"></div><div class="sk rail"></div><div class="sk line"></div><div class="sk rail"></div>';
+const failed = '<div class="empty"><h2>No se han podido cargar los eventos</h2><p>Comprueba la conexión y vuelve a intentarlo.</p><button class="btn p" type="button" data-refresh>Reintentar</button></div>';
+
+function hoy(now) {
+  const e = featured(now);
+  if (!e) return S.offline ? failed : skeleton;
+  const live = isLive(e, now);
+  const boss = bossOf(e);
+  const info = boss && S.mons.length ? bossInfo(boss.sp, boss.tier === 'mega' ? undefined : boss.tier) : null;
+  const t = title(e);
+  const shiny = faces(e).some((x) => x.shiny) || boss?.shiny;
+  const face = faces(e)[0];
+  // Sin arte del evento, la cabecera la ocupa su protagonista sobre el color de su tipo.
+  let h = `<header class="hero"${face ? ` style="--tc:${TYPE_COLOR[face.sp.t[0]]}"` : ''}>${e.img ? `<img class="art" src="${esc(e.img)}" alt="">` : face ? sprite(face.sp, face.img, 'art lone') : ''}
+    <div class="top"><span class="brand">Agenda GO</span><button class="ib" type="button" data-refresh aria-label="Actualizar">${ico('refresh')}</button></div>
+    <div class="hx"><p class="on">${live ? `<b class="live">En directo</b>${e.end ? ` quedan ${span(e.end - now)}` : ''}` : `<b class="soon">Próximo</b> empieza en ${span(e.start - now)}`}</p>
+      <h1${t.length > 14 ? ' class="long"' : ''}>${esc(t)}</h1><p class="kd">${kind(e)}${shiny ? ' · shiny posible' : ''}</p>
+      <div class="cta">${boss ? `<a class="btn p" href="#j/${bossKey(boss)}">${info ? `Tu equipo · ${info.score} %` : 'Mejores atacantes'}</a>` : ''}<a class="btn${boss ? '' : ' p'}" href="#e/${esc(e.id)}">${boss ? 'Detalles' : 'Ver evento'}</a></div></div>
+    ${live && e.start && e.end ? `<span class="pg"><i style="--p:${progress(e, now).toFixed(3)}"></i></span>` : ''}</header>`;
+
+  if (S.raids.length) h += sec('Jefes ahora', rail(S.raids.map(bossTile), true), `<a href="#incursiones">${S.raids.length} ${ico('chevron')}</a>`);
+  if (info?.team.length) h += sec(`Tu equipo contra ${esc(boss.sp.n)}`, rail(info.team.map((r) => teamTile(r, info.ref))), `<span>${info.score} %</span>`);
+  const open = S.events.filter((x) => x !== e && isOpen(x, now));
+  const others = open.filter((x) => isLive(x, now)).sort((a, b) => weight(b, now) - weight(a, now));
+  const next = open.filter((x) => !isLive(x, now)).sort((a, b) => a.start - b.start).slice(0, 10);
+  if (others.length) h += sec('En curso', rail(others.map((x) => card(x, now))), `<a href="#eventos">${others.length + (live ? 1 : 0)} ${ico('chevron')}</a>`);
+  if (next.length) h += sec('Próximos', rail(next.map((x) => card(x, now))), `<a href="#eventos">Calendario ${ico('chevron')}</a>`);
+  if (S.mons.length) {
+    const up = analysis().power.slice(0, 12);
+    if (up.length) h += sec('Para subir', rail(up.map((x) => monTile(x.m, { sp: x.sp, chip: fmtK(x.dust), sub: upSub(x) }))), `<a href="#coleccion">${analysis().power.length} ${ico('chevron')}</a>`);
+  } else {
+    h += `<a class="promo" href="#coleccion"><b>Importa tu colección</b><span>Verás tu equipo contra cada jefe y qué subir.</span>${ico('chevron')}</a>`;
+  }
+  const min = Math.round((now - S.t) / 60000);
+  return `${h}<p class="foot">${S.offline ? 'Sin conexión · datos guardados' : min < 1 ? 'Actualizado ahora' : `Actualizado hace ${span(min * 60000)}`}</p>${credits}`;
+}
 
 // ---------- Eventos ----------
-function prep(raw) {
-  const type = /hatch day/i.test(raw.name) ? 'hatch-day' : raw.eventType;
-  const cat = catOf(type);
-  const x = raw.extraData || {};
-  const shadow = /\bshadow\b/i.test(raw.name);
-  const item = (o) => ({ name: o.name, sp: C.findSpecies(o.name)[0], img: o.image, shiny: !!o.canBeShiny, shadow: shadow || /\bshadow\b/i.test(o.name) });
-  let spawns = [];
-  let bosses = [];
-  let maxBoss = [];
-  let bonuses = [];
-  if (x.communityday) {
-    const shinies = new Set((x.communityday.shinies || []).map((s) => s.name));
-    spawns = (x.communityday.spawns || []).map((o) => ({ ...item(o), shiny: shinies.has(o.name) }));
-    bonuses = (x.communityday.bonuses || []).map((b) => b.text).filter(Boolean);
-  }
-  if (x.spotlight) {
-    spawns = (x.spotlight.list?.length ? x.spotlight.list : [x.spotlight]).map(item);
-    if (x.spotlight.bonus) bonuses = [x.spotlight.bonus];
-  }
-  if (x.raidbattles) bosses = (x.raidbattles.bosses || []).map(item);
-  if (!spawns.length && !bosses.length && cat.id !== 'pvp') {
-    // Sin detalle en el calendario: los Pokémon nombrados en el título son los protagonistas.
-    const named = C.findSpecies(raw.name).map((sp) => ({ name: sp.en, sp, shadow }));
-    if (cat.id === 'raids') bosses = named;
-    else if (cat.id === 'max') maxBoss = named;
-    else spawns = named;
-  }
-  const dustX = Math.max(1, ...bonuses.map((b) => +(String(b).match(/([\d.]+)\s*[×x]\s*catch stardust/i)?.[1] || 1)));
-  return {
-    id: String(raw.eventID || raw.name).replace(/[^\w-]/g, '_'), name: raw.name, type, cat,
-    link: safeUrl(raw.link), img: safeUrl(raw.image), start: raw.start ? +new Date(raw.start) : null, end: raw.end ? +new Date(raw.end) : null,
-    spawns, bosses, maxBoss, bonuses, dustX,
-  };
-}
-
-const names = (list) => list.slice(0, 3).map((s) => s.sp?.n || s.name).join(', ');
-function blurb(e) {
-  if (e.type === 'community-day' && e.spawns.length) return `${names(e.spawns)} en masa durante unas horas, con shiny más fácil y ataque exclusivo al evolucionar.`;
-  if (e.cat.id === 'spotlight' && e.spawns.length) return `${names(e.spawns)} por todas partes durante una hora${e.bonuses[0] ? `, con ${bonusEs(e.bonuses[0])}` : ''}.`;
-  if (e.cat.id === 'raids' && e.bosses.length) return `${names(e.bosses)} ${e.type === 'raid-hour' ? 'en casi todos los gimnasios durante una hora' : e.type === 'raid-day' ? 'en incursiones continuas durante unas horas' : 'como jefe de incursión'}.`;
-  if (e.cat.id === 'max' && e.maxBoss.length) return `${names(e.maxBoss)} en Combates Max: solo luchan tus Pokémon Dinamax.`;
-  return WHAT[e.type] || WHAT.default;
-}
-
-const dayFmt = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
-const longDay = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
-const timeFmt = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
-const dayKey = (t) => new Date(t).toDateString();
-function range(e) {
-  if (!e.start) return e.end ? `Hasta el ${dayFmt.format(e.end)}` : '';
-  if (!e.end) return `${dayFmt.format(e.start)} · ${timeFmt.format(e.start)}`;
-  if (dayKey(e.start) === dayKey(e.end)) return `${dayFmt.format(e.start)} · ${timeFmt.format(e.start)}–${timeFmt.format(e.end)}`;
-  return `${dayFmt.format(e.start)} ${timeFmt.format(e.start)} → ${dayFmt.format(e.end)} ${timeFmt.format(e.end)}`;
-}
-function span(ms) {
-  const min = Math.max(1, Math.round(ms / 60000));
-  if (min < 90) return `${min} min`;
-  const h = Math.round(min / 60);
-  return h < 48 ? `${h} h` : `${Math.round(h / 24)} días`;
-}
-const isLive = (e, now) => !e.start || e.start <= now;
-const when = (e, now) => (isLive(e, now) ? (e.end ? `En curso · quedan ${span(e.end - now)}` : 'En curso') : `Empieza en ${span(e.start - now)}`);
-
-function renderChips() {
-  const now = Date.now();
-  const live = EVENTS.filter((e) => !e.end || e.end > now);
-  const chips = [{ id: 'all', n: 'Todos', c: '#ffffff' }, ...CATS.filter((c) => live.some((e) => e.cat === c))];
-  if (!chips.some((c) => c.id === filter)) filter = 'all';
-  $('#chips').innerHTML = chips
-    .map((c) => `<button class="chip" type="button" data-f="${c.id}" aria-pressed="${c.id === filter}" style="--c:${c.c}"><i></i>${c.n} <b>${c.id === 'all' ? live.length : live.filter((e) => e.cat === c).length}</b></button>`)
-    .join('');
-}
-
-function renderEvents() {
-  const now = Date.now();
-  const list = EVENTS.filter((e) => (!e.end || e.end > now) && (filter === 'all' || e.cat.id === filter));
+function eventos(now) {
+  if (!S.events.length) return `<div class="bar"><h1>Eventos</h1></div>${S.offline ? failed : skeleton}`;
+  const open = S.events.filter((e) => isOpen(e, now));
+  const chips = [{ id: 'all', n: 'Todos' }, ...CATS.filter((c) => open.some((e) => e.cat === c))];
+  if (!chips.some((c) => c.id === ui.filter)) ui.filter = 'all';
+  const list = open.filter((e) => ui.filter === 'all' || e.cat.id === ui.filter);
   const live = list.filter((e) => isLive(e, now)).sort((a, b) => (a.end ?? Infinity) - (b.end ?? Infinity));
   const next = list.filter((e) => !isLive(e, now)).sort((a, b) => a.start - b.start);
-  let n = 0;
-  const card = (e) => `
-    <article class="ev" data-id="${esc(e.id)}" style="--accent:${e.cat.c};--n:${n++}">
-      <button class="ev-head" type="button" aria-expanded="false" aria-controls="b-${esc(e.id)}">
-        ${e.img ? `<span class="ev-art" style="background-image:url(&quot;${esc(e.img)}&quot;)"></span>` : ''}
-        <span class="ev-meta"><span class="tag">${LABEL[e.type] || e.cat.n}</span><span class="when${isLive(e, now) ? ' live' : ''}">${when(e, now)}</span></span>
-        <span class="ev-title">${esc(e.name)}</span>
-        <span class="ev-blurb">${esc(blurb(e))}</span>
-        <span class="ev-date">${ico('calendar')}${esc(range(e))}</span>
-        <span class="ev-chev">${ico('chevron')}</span>
-      </button>
-      <div class="ev-body" id="b-${esc(e.id)}" inert><div class="ev-inner"></div></div>
-    </article>`;
-  let html = '';
-  if (live.length) html += `<h2 class="day"><b>En curso</b></h2>${live.map(card).join('')}`;
+  let h = `<div class="bar"><h1>Eventos</h1><button class="ib" type="button" data-refresh aria-label="Actualizar">${ico('refresh')}</button></div>
+    <div class="chips" role="group" aria-label="Filtrar por tipo">${chips.map((c) => `<button class="chip" type="button" data-f="${c.id}" aria-pressed="${c.id === ui.filter}">${c.n}</button>`).join('')}</div>`;
+  if (live.length) h += sec('En curso', rail(live.map((e) => card(e, now))), `<span>${live.length}</span>`);
+  h += '<div class="list">';
   let last = '';
   for (const e of next) {
     const key = dayKey(e.start);
     if (key !== last) {
       const days = Math.round((new Date(key) - new Date(dayKey(now))) / 864e5);
-      html += `<h2 class="day"><b>${days === 0 ? 'Hoy' : days === 1 ? 'Mañana' : esc(longDay.format(e.start))}</b></h2>`;
+      h += `<h2 class="day">${days === 0 ? 'Hoy' : days === 1 ? 'Mañana' : esc(longDay.format(e.start))}</h2>`;
       last = key;
     }
-    html += card(e);
+    h += card(e, now);
   }
-  $('#list').innerHTML = html || `<div class="empty"><h3>Nada por aquí</h3><p>No hay eventos de este tipo a la vista.</p></div>`;
+  return `${h}${list.length ? '' : '<div class="empty"><p>No hay eventos de este tipo a la vista.</p></div>'}</div>${credits}`;
 }
 
-// ---------- Detalle de un evento ----------
-const sec = (title, body) => `<div class="sec"><h4>${title}</h4>${body}</div>`;
-const moveNames = (f, c) => `${esc(C.move(f).n)} + ${esc(C.move(c).n)}`;
+// ---------- Incursiones ----------
+function bossResults(q) {
+  const n = C.norm(q);
+  if (n.length < 2) return '';
+  const hits = C.allSpecies().filter((sp) => sp.fm.length && sp.cm.length && (C.norm(sp.n).includes(n) || C.norm(sp.en).includes(n))).slice(0, 8);
+  return hits.map((sp) => `<a class="row" href="#j/${sp.id}/">${sprite(sp, '', 'sp sm')}<b>${esc(sp.n)}</b><span class="tys">${sp.t.map((t) => tyIcon(t)).join('')}</span></a>`).join('') || '<p class="note">Ningún Pokémon con ese nombre.</p>';
+}
+function incursiones() {
+  let h = `<div class="bar"><h1>Incursiones</h1></div>
+    <label class="field">${ico('search')}<input id="q" type="search" placeholder="Busca cualquier jefe" autocomplete="off" enterkeyhint="search" aria-label="Buscar un jefe"></label><div id="hits" class="hits"></div>`;
+  if (S.raids.length && !S.mons.length) h += '<a class="promo" href="#coleccion"><b>Importa tu colección</b><span>Ahora ves los mejores del juego contra cada jefe; con ella verás tu equipo.</span>' + ico('chevron') + '</a>';
+  const groups = [['5 estrellas', (b) => !b.shadow && b.tier === 5], ['Mega', (b) => !b.shadow && b.tier === 'mega'], ['3 estrellas', (b) => !b.shadow && b.tier === 3], ['1 estrella', (b) => !b.shadow && b.tier === 1], ['Oscuros', (b) => b.shadow]];
+  for (const [name, test] of groups) {
+    const list = S.raids.filter(test);
+    if (list.length) h += sec(name, list.map(bossRow).join(''), list.length > 1 ? `<span>${list.length}</span>` : '');
+  }
+  if (!S.raids.length) h += S.events.length ? '<div class="empty"><p>No hay lista de jefes ahora mismo. Busca uno arriba.</p></div>' : skeleton;
+  return h;
+}
 
-function verdicts(u) {
+// ---------- Colección ----------
+const SEG = [['transfer', 'Transferir'], ['power', 'Subir'], ['evolve', 'Evolucionar']];
+const ivPct = (m) => Math.round(((m.a + m.d + m.s) / 45) * 100);
+const how = `<details class="how"><summary>Cómo sacar el archivo de Poke Genie</summary><ol>
+  <li>Instala Poke Genie (gratis) y escanea tus Pokémon con su escaneo automático.</li>
+  <li>En su lista de escaneados, abre el menú y exporta a CSV.</li>
+  <li>Guarda el archivo en el móvil y elígelo aquí.</li></ol></details>`;
+const credits = '<p class="foot">Eventos y jefes: LeekDuck (ScrapedDuck). Meta PvP: PvPoke. Datos del juego: PokeMiners.<br>App de fan, sin relación con Niantic ni The Pokémon Company.</p>';
+
+function allGrid() {
+  const q = C.norm(ui.q);
+  const rows = S.mons.map((m) => ({ m, sp: C.species(m.sp) })).filter((x) => !q || C.norm(x.sp.n).includes(q) || C.norm(x.sp.en).includes(q));
+  rows.sort(ui.sort === 'iv' ? (a, b) => ivPct(b.m) - ivPct(a.m) || b.m.cp - a.m.cp : ui.sort === 'name' ? (a, b) => a.sp.n.localeCompare(b.sp.n, 'es') || b.m.cp - a.m.cp : (a, b) => b.m.cp - a.m.cp);
+  return `<div class="grid">${rows.slice(0, ui.limAll).map((x) => monTile(x.m, { sp: x.sp, chip: `${ivPct(x.m)} %`, sub: `PC ${fmtN(x.m.cp)}` })).join('')}</div>
+    ${rows.length ? '' : '<p class="note">Ninguno coincide.</p>'}${rows.length > ui.limAll ? `<button class="btn wide" type="button" data-more="limAll">Ver más · quedan ${fmtN(rows.length - ui.limAll)}</button>` : ''}`;
+}
+
+function coleccion() {
+  if (!S.mons.length)
+    return `<div class="onb"><div class="fan" aria-hidden="true">${['kyogre', 'rayquaza', 'mewtwo'].map((id) => C.species(id)).filter(Boolean).map((sp) => `<span class="tile" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp)}</span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
+      <label class="btn p">${ico('upload')}Importar de Poke Genie<input type="file" id="file" accept=".csv,text/csv,text/plain"></label>
+      <button class="btn" type="button" data-demo>Probar con un ejemplo</button>${how}</div>${credits}`;
+  const a = analysis();
+  ui.type ||= a.power.find((x) => x.k.type)?.k.type || 'dragon';
+  const seg = a[ui.seg];
+  const segTile = { transfer: (x) => ({ chip: `${x.iv} %`, sub: `PC ${fmtN(x.m.cp)}` }), power: (x) => ({ chip: fmtK(x.dust), sub: upSub(x) }), evolve: (x) => ({ chip: x.candy || '—', sub: `a ${esc(x.to.n)}` }) }[ui.seg];
+  const hint = { transfer: `IV de cada uno. Nunca aparecen legendarios, con suerte ni favoritos.${S.meta.hasShiny ? '' : ' El archivo no marca los shiny: compruébalo en el juego.'}`, power: 'Polvos para subir cada uno al nivel indicado, del más alto en el meta al más bajo.', evolve: 'Caramelos que cuesta cada evolución.' }[ui.seg];
+  const ti = typeInfo(ui.type);
+  const shown = ui.lim || 12;
+  const segTiles = seg.slice(0, shown).map((x) => monTile(x.m, { sp: x.sp, ...segTile(x) }));
+  let h = `<div class="bar"><h1>Colección</h1><span class="count">${fmtN(S.mons.length)}</span></div>
+    ${S.meta.demo ? '<p class="demo">Colección de ejemplo. Importa la tuya para sustituirla.</p>' : ''}
+    <div class="seg" role="tablist">${SEG.map(([id, n]) => `<button type="button" role="tab" data-seg="${id}" aria-selected="${id === ui.seg}"><b>${a[id].length}</b><span>${n}</span></button>`).join('')}</div>
+    <p class="hint">${hint}</p>
+    ${ui.lim ? `<div class="grid">${segTiles.join('')}</div>` : rail(segTiles)}
+    ${seg.length ? '' : '<p class="note">Nada que hacer aquí por ahora.</p>'}${seg.length > shown ? `<button class="btn wide" type="button" data-more="lim">${ui.lim ? `Ver más · quedan ${seg.length - shown}` : `Ver los ${seg.length}`}</button>` : ''}`;
+  h += sec('Tus mejores por tipo', `<div class="tp" role="group" aria-label="Tipo de ataque">${C.TYPES.map((t) => `<button type="button" data-type="${t}" aria-pressed="${t === ui.type}" aria-label="${TYPE_ES[t]}">${tyIcon(t, 36)}</button>`).join('')}</div>
+    ${ti.team.length ? rail(ti.team.map((r) => teamTile(r, ti.ref))) : `<p class="note">No tienes atacantes de tipo ${TYPE_ES[ui.type]}.</p>`}`, `<span>${TYPE_ES[ui.type]}${ti.team.length ? ` · ${ti.score} %` : ''}</span>`);
+  for (const lg of C.LEAGUES) {
+    const best = a.pvpBest[lg.cap].slice(0, 10);
+    if (best.length) h += sec(lg.n, rail(best.map((x) => monTile(x.m, { sp: x.u.sp, chip: `nº ${x.u.rank}`, sub: `IV al ${x.fit.pct.toFixed(0)} %` }))), `<span>${best.length}</span>`);
+  }
+  h += sec('Todos', `<div class="tools"><label class="field">${ico('search')}<input id="cq" type="search" placeholder="Buscar en tu colección" autocomplete="off" value="${esc(ui.q)}" aria-label="Buscar en tu colección"></label>
+    <select id="sort" aria-label="Ordenar">${[['cp', 'PC'], ['iv', 'IV'], ['name', 'Nombre']].map(([v, n]) => `<option value="${v}"${v === ui.sort ? ' selected' : ''}>${n}</option>`).join('')}</select></div><div id="all">${allGrid()}</div>`);
+  return `${h}<div class="acts"><label class="btn">${ico('upload')}Actualizar colección<input type="file" id="file" accept=".csv,text/csv,text/plain"></label>
+    <button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
+}
+
+// ---------- Fichas ----------
+const weakRow = (sp) => `<div class="wk">${C.weaknesses(sp.t).map((w) => `<span>${tyIcon(w.t, 40)}<b>×${String(+w.x.toFixed(2)).replace('.', ',')}</b>${TYPE_ES[w.t]}</span>`).join('')}</div>`;
+
+function ratings(sp, u) {
   const rg = C.raidGrade(u.raid);
-  const raid = rg
-    ? `<li class="${rg}"><i></i><span><b>Incursiones:</b> ${rg === 'good' ? 'de los mejores' : 'útil'}. ${esc(u.raid.sp.n)} es el nº ${u.raid.rank} entre los atacantes de tipo ${TYPE_ES[u.raid.type]}.</span></li>`
-    : `<li><i></i><span><b>Incursiones:</b> no destaca.</span></li>`;
-  const leagues = u.pvp.filter(C.pvpGrade);
-  const pg = leagues.some((p) => C.pvpGrade(p) === 'good') ? 'good' : 'ok';
-  const pvp = leagues.length
-    ? `<li class="${pg}"><i></i><span><b>PvP:</b> ${pg === 'good' ? 'meta' : 'útil'}. ${leagues.map((p) => `${esc(p.sp.n)} nº ${p.rank} en ${p.n}`).join('; ')}.</span></li>`
-    : `<li><i></i><span><b>PvP:</b> no destaca.</span></li>`;
-  return `<ul class="verdicts">${raid}${pvp}</ul>`;
+  if (!rg && !u.pvp.some(C.pvpGrade)) return '<span class="rks"><span class="rk none">No destaca en incursiones ni PvP</span></span>';
+  const out = [rg ? `<span class="rk ${rg}">${tyIcon(u.raid.type, 22)}Incursiones · nº ${u.raid.rank}${u.raid.sp !== sp ? ` como ${esc(u.raid.sp.n)}` : ''}</span>` : '<span class="rk none">Incursiones · no destaca</span>'];
+  const lg = u.pvp.filter(C.pvpGrade);
+  out.push(...lg.map((p) => `<span class="rk ${C.pvpGrade(p)}">${p.n} · nº ${p.rank}${p.sp !== sp ? ` como ${esc(p.sp.n)}` : ''}</span>`));
+  if (!lg.length) out.push('<span class="rk none">PvP · no destaca</span>');
+  return `<span class="rks">${out.join('')}</span>`;
 }
 
-// Qué le conviene al jugador con esta especie, según lo que ya tiene de su línea evolutiva.
-function mine(sp, u, shadow) {
-  if (!MONS.length) return '';
-  const line = C.sameLine(sp);
-  const own = MONS.filter((m) => line.has(m.sp) && !m.sh === !shadow);
-  const out = [];
-  const best = own.reduce((b, m) => (!b || m.a + m.d + m.s > b.a + b.d + b.s ? m : b), null);
-  out.push(best ? `Tienes ${own.length} de esta línea; el mejor es ${best.a}/${best.d}/${best.s}.` : 'No tienes ninguno de esta línea.');
-  if (C.raidGrade(u.raid))
-    out.push(best && best.a + best.d + best.s >= 41 ? 'Para incursiones ya tienes uno bueno: lo que te hace falta son caramelos (y XL) para subirlo.' : 'Para incursiones te falta uno con buenos IV: busca 14/14/14 o más.');
-  for (const p of u.pvp.filter((l) => C.pvpGrade(l) && l.cap < 10000)) {
-    const pct = Math.max(0, ...own.map((m) => C.pvpFit(p.sp, m, p.cap)?.pct || 0));
-    out.push(pct >= 97 ? `Para ${p.n} ya tienes uno al ${pct.toFixed(1)} % del óptimo.` : `Para ${p.n} te falta uno bueno${pct ? ` (el tuyo llega al ${pct.toFixed(1)} %)` : ''}: busca ataque bajo con defensa y PS altos.`);
-  }
-  if (!C.raidGrade(u.raid) && !u.pvp.some(C.pvpGrade)) out.push('No mejora tu equipo: interesa por los polvos y por si sale shiny.');
-  return `<p class="mine">${ico('user')}<span>${out.map(esc).join(' ')}</span></p>`;
-}
-
-function spawnHtml(s, e) {
-  const sp = s.sp;
-  if (!sp) return `<div class="mon"><span></span><div><div class="mon-name">${esc(s.name)}</div><p class="note">No tengo datos de este Pokémon.</p></div></div>`;
-  const u = C.usefulness(sp, s.shadow);
-  const dust = sp.sd * e.dustX;
-  return `<div class="mon">${monIcon(sp, s.img)}<div>
-    <div class="mon-name">${esc(sp.n)} ${types(sp)}${s.shiny ? pill('Shiny posible', 'shiny') : ''}</div>
-    <div class="facts">
-      <span>${ico('spark')}<b>${fmtN(dust)}</b> polvos por captura${e.dustX > 1 ? ` (${fmtN(sp.sd)} sin el bonus)` : ''}</span>
-      ${sp.cd ? `<span><b>${sp.cd}</b> caramelos para evolucionar</span>` : ''}
-    </div>
-    ${verdicts(u)}${mine(sp, u, s.shadow)}
-  </div></div>`;
-}
-
-const teamRow = (r, ref) => {
-  const pct = Math.min(100, Math.round((r.er / ref) * 100));
-  const m = r.m;
-  const hint = r.tm && [r.tm.f !== r.f && C.move(r.tm.f).n, r.tm.c !== r.c && C.move(r.tm.c).n].filter(Boolean).join(' + ');
-  return `<li class="tm" style="--w:${pct}%">${monIcon(r.sp)}
-    <div class="tm-name">${esc(r.sp.n)}${r.isMega ? pill('Mega', 'mega') : ''}${m?.sh || r.sh ? pill('Oscuro', 'sh') : ''}</div>
-    <span class="tm-pct" title="Fuerza respecto al mejor atacante posible">${pct} %</span>
-    <div class="tm-sub">${m ? `PC ${fmtN(m.cp)} · Nv ${m.lvl} · ${m.a}/${m.d}/${m.s} · ` : ''}${moveNames(r.f, r.c)}</div>
-    ${hint ? `<div class="tm-hint">Rendiría más con ${esc(hint)} (${r.tm.elite ? 'MT élite' : 'MT'})</div>` : ''}
-    <span class="bar"><i></i></span></li>`;
-};
-
-function bossHtml(b, e) {
-  const sp = b.sp;
-  if (!sp) return sec(`Jefe: ${esc(b.name)}`, '<p class="note">No tengo datos de este jefe.</p>');
-  const tier = /\b1-star/i.test(e.name) ? 1 : /\b3-star/i.test(e.name) ? 3 : undefined;
-  const boss = C.makeBoss(sp, tier);
-  const gen = C.genericCounters(boss);
-  const ref = gen.top[0].er;
-  const weak = C.weaknesses(sp.t).map((w) => typeChip(w.t, `×${+w.x.toFixed(2)}`)).join('');
-  let body = `<div class="boss">${monIcon(sp, b.img)}<div><div class="mon-name">${esc(sp.n)}${b.shadow ? pill('Oscuro', 'sh') : ''} ${types(sp)}${b.shiny ? pill('Shiny posible', 'shiny') : ''}</div><div class="weak">Débil a ${weak}</div></div></div>`;
-  if (MONS.length) {
-    const { team, mega, evolve } = C.raidTeam(boss, MONS);
-    body += `<h5 class="sub">Tu equipo ideal</h5><ol class="team">${team.map((r) => teamRow(r, ref)).join('')}</ol>`;
-    if (mega) body += `<p class="note">Megaevoluciona a tu ${esc(mega.base.n)}: mientras esté en combate sube un 30 % los ataques de tipo ${mega.sp.t.map((t) => TYPE_ES[t]).join(' y ')} de tus compañeros (10 % el resto).</p>`;
-    for (const r of evolve)
-      body += `<p class="note">Si evolucionas tu ${esc(r.sp.n)} ${r.m.a}/${r.m.d}/${r.m.s} (nv ${r.m.lvl}) a ${esc(r.evo.sp.n)}, entraría en este equipo${C.evoCandy(r.sp, r.evo.sp) ? ` (${C.evoCandy(r.sp, r.evo.sp)} caramelos)` : ''}.</p>`;
-    body += `<h5 class="sub">Los mejores del juego contra este jefe</h5>`;
+function bossBody(sp, tier, shadow) {
+  const info = bossInfo(sp, tier);
+  const gen = [info.gen.mega, ...info.gen.top].filter(Boolean);
+  let h = sec('Débil a', weakRow(sp));
+  if (info.team.length) {
+    const notes = [];
+    if (info.mega) notes.push(['evolve', `Megaevoluciona a tu ${esc(info.mega.base.n)}: potencia los ataques de ${info.mega.sp.t.map((t) => TYPE_ES[t]).join(' y ')} de todo el grupo.`]);
+    for (const r of info.team) if (r.tm) notes.push(['bulb', `${esc(r.sp.n)} rendiría más con ${moves(r.tm)} (${r.tm.elite ? 'MT élite' : 'MT'}).`]);
+    for (const r of info.evolve) {
+      const candy = C.evoCandy(r.sp, r.evo.sp);
+      notes.push(['power', `Evoluciona tu <a href="#p/${monIndex().get(r.m)}">${esc(r.sp.n)} ${r.m.a}/${r.m.d}/${r.m.s}</a> a ${esc(r.evo.sp.n)} y entra en el equipo${candy ? ` · ${candy} caramelos` : ''}.`]);
+    }
+    h += sec('Tu equipo', `<p class="hint">Cada % es su daño estimado frente al mejor atacante posible; el del equipo, la media de los seis.</p><div class="grid">${info.team.map((r) => teamTile(r, info.ref)).join('')}</div>${notes.length ? tips(notes) : ''}`, `<span>${info.score} %</span>`);
+    h += sec('Los mejores del juego', rail(gen.map((r) => teamTile(r, info.ref))), '<span>nivel 40 · IV perfectos</span>');
   } else {
-    body += `<h5 class="sub">Los mejores atacantes <small>(nivel 40, IV perfectos)</small></h5><ol class="team">${[gen.mega && { ...gen.mega, isMega: true }, ...gen.top].filter(Boolean).slice(0, 6).map((r) => teamRow(r, ref)).join('')}</ol>`;
+    h += sec('Los mejores atacantes', `<div class="grid">${gen.slice(0, 6).map((r) => teamTile(r, info.ref)).join('')}</div>`, '<span>nivel 40 · IV perfectos</span>');
+    h += '<a class="promo" href="#coleccion"><b>Importa tu colección</b><span>Aquí saldrá tu equipo con tus Pokémon.</span>' + ico('chevron') + '</a>';
   }
-  if (MONS.length) body += `<div class="refs">${[gen.mega, ...gen.top].filter(Boolean).map((r) => `<span class="ref">${esc(r.sp.n)}${r.sh ? ' oscuro' : ''}</span>`).join('')}</div>`;
-  const u = C.usefulness(sp, b.shadow);
-  body += `<h5 class="sub">¿Merece la pena conseguirlo?</h5>${verdicts(u)}${mine(sp, u, b.shadow)}`;
-  return sec(`Jefe de incursión`, body);
+  return h + sec('¿Merece la pena conseguirlo?', ratings(sp, C.usefulness(sp, shadow)) + owned(sp, shadow));
 }
 
-function maxHtml(b) {
-  const sp = b.sp;
-  const weak = C.weaknesses(sp.t).map((w) => typeChip(w.t, `×${+w.x.toFixed(2)}`)).join('');
-  return sec('Jefe Max', `<div class="boss">${monIcon(sp)}<div><div class="mon-name">${esc(sp.n)} ${types(sp)}</div><div class="weak">Débil a ${weak}</div></div></div>
-    <p class="note">En los Combates Max solo pelean tus Pokémon con Dinamax o Gigamax, y el archivo de Poke Genie no indica cuáles lo son: elige entre los tuyos los de los tipos de arriba.</p>`);
-}
-
-function pvpHtml(e) {
-  const leagues = C.LEAGUES.filter((l) => l.re.test(e.name));
-  if (!leagues.length) return sec('Ligas', '<p class="note">Esta rotación usa copas con reglas propias; consulta los detalles para ver qué Pokémon se permiten.</p>');
-  const cup = /\bcup\b/i.test(e.name) ? '<div class="sec"><p class="note">Esta rotación incluye una copa con restricciones propias: no todos estos Pokémon están permitidos en ella.</p></div>' : '';
-  return cup + leagues
-    .map((lg) => {
-      if (!MONS.length)
-        return sec(`${lg.n} <small>· lo más fuerte del meta</small>`, `<div class="refs">${C.topPvp(lg.cap, 8).map((r) => `<span class="ref">${r.rank}. ${esc(r.sp.n)}${r.sh ? ' oscuro' : ''}</span>`).join('')}</div>`);
-      const mineBest = getAnalysis().pvpBest[lg.cap].slice(0, 6);
-      if (!mineBest.length) return sec(lg.n, '<p class="note">No tienes ningún Pokémon del meta que entre en esta liga.</p>');
-      return sec(`${lg.n} <small>· tus mejores opciones</small>`, `<ol class="team">${mineBest
-        .map((x) => `<li class="tm" style="--w:${Math.round(x.fit.pct)}%">${monIcon(x.u.sp)}
-          <div class="tm-name">${esc(x.u.sp.n)}${x.m.sh ? pill('Oscuro', 'sh') : ''}</div><span class="tm-pct">nº ${x.u.rank}</span>
-          <div class="tm-sub">${x.sp !== x.u.sp ? `Tu ${esc(x.sp.n)} · ` : ''}${x.m.a}/${x.m.d}/${x.m.s} · IV al ${x.fit.pct.toFixed(1)} % del óptimo</div>
-          <div class="tm-sub">Objetivo: nivel ${x.fit.lvl} (PC ${fmtN(x.fit.cp)})${x.fit.lvl > x.m.lvl ? ` · ${fmtN(C.dustCost(x.m, x.fit.lvl))} polvos` : ' · ya está listo'}</div>
-          <span class="bar"><i></i></span></li>`)
-        .join('')}</ol>`);
-    })
-    .join('');
-}
-
-function details(e) {
-  const out = [`<div class="sec"><p class="what">${esc(WHAT[e.type] || WHAT.default)}</p></div>`];
-  if (e.bonuses.length) out.push(sec('Bonus activos', `<ul class="bonus">${e.bonuses.map((b) => `<li>${ico('spark')}<span>${esc(bonusEs(b))}</span></li>`).join('')}</ul>`));
-  if (e.spawns.length) out.push(sec(e.spawns.length > 1 ? 'Pokémon del evento' : 'Pokémon protagonista', e.spawns.map((s) => spawnHtml(s, e)).join('')));
-  out.push(...e.bosses.map((b) => bossHtml(b, e)), ...e.maxBoss.map(maxHtml));
-  if (e.cat.id === 'pvp') out.push(pvpHtml(e));
-  const tips = TIPS[e.type] || [];
-  if (tips.length) out.push(sec('Cómo aprovecharlo', `<ul class="tips">${tips.map((t) => `<li>${ico('bulb')}<span>${esc(t)}</span></li>`).join('')}</ul>`));
-  if (!MONS.length && (e.spawns.length || e.bosses.length || e.cat.id === 'pvp'))
-    out.push(`<div class="sec"><p class="note">Importa tu colección en <a href="#cuenta">Mi cuenta</a> y aquí verás tu equipo y qué te conviene buscar.</p></div>`);
-  if (e.link) out.push(`<a class="more" href="${esc(e.link)}" target="_blank" rel="noopener">Ver todos los detalles en LeekDuck ${ico('external')}</a>`);
-  return out.join('');
-}
-
-// ---------- Carga del calendario ----------
-function setEvents(raw, t) {
-  EVENTS = raw.map(prep);
-  renderChips();
-  renderEvents();
-  const min = Math.round((Date.now() - t) / 60000);
-  $('#status').textContent = min < 1 ? 'Actualizado ahora' : `Actualizado hace ${span(min * 60000)}`;
-}
-
-async function loadEvents() {
-  const btn = $('#refresh');
-  btn.classList.add('spin');
-  const cached = store.get('ago.events');
-  if (!EVENTS.length) {
-    if (cached?.data) setEvents(cached.data, cached.t);
-    else $('#list').innerHTML = '<div class="sk"></div>'.repeat(4);
+// Lo que el jugador ya tiene de la línea evolutiva de una especie, y qué le falta.
+function owned(sp, shadow) {
+  if (!S.mons.length) return '';
+  const line = C.sameLine(sp);
+  const own = S.mons.filter((m) => line.has(m.sp) && !m.sh === !shadow).sort((a, b) => b.a + b.d + b.s - (a.a + a.d + a.s));
+  const u = C.usefulness(sp, shadow);
+  const notes = [];
+  if (!own.length) notes.push(['bulb', 'No tienes ninguno de esta línea.']);
+  if (C.raidGrade(u.raid)) notes.push(own[0] && own[0].a + own[0].d + own[0].s >= 41 ? ['keep', 'Para incursiones ya tienes uno bueno.'] : ['bulb', 'Para incursiones busca uno 14/14/14 o mejor.']);
+  for (const p of u.pvp.filter((l) => C.pvpGrade(l) && l.cap < 10000)) {
+    const best = Math.max(0, ...own.map((m) => C.pvpFit(p.sp, m, p.cap)?.pct || 0));
+    notes.push(best >= 97 ? ['keep', `${p.n}: ya tienes uno al ${best.toFixed(0)} % del óptimo.`] : ['bulb', `${p.n}: te falta uno bueno; busca ataque bajo con defensa y PS altos.`]);
   }
+  if (!C.raidGrade(u.raid) && !u.pvp.some(C.pvpGrade)) notes.push(['bulb', 'No mejora tu equipo: interesa por los polvos y el shiny.']);
+  return `${own.length ? `<h3 class="sub">Los tuyos · ${own.length}</h3>${rail(own.slice(0, 12).map((m) => monTile(m, { chip: `${ivPct(m)} %`, sub: `PC ${fmtN(m.cp)}` })))}` : ''}${tips(notes)}`;
+}
+
+function bossPage(id, flags = '') {
+  const sp = C.species(id);
+  if (!sp) return null;
+  const shadow = flags.includes('s');
+  const tier = +flags.replace(/\D/g, '') || undefined;
+  const fd = S.raids.find((b) => b.sp === sp && b.shadow === shadow);
+  return `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, fd?.img, 'big')}
+    <h1>${esc(sp.n)}${shadow ? ' oscuro' : ''}</h1><p class="meta">${typeChips(sp)}${fd ? `<span class="tag">${tierTag(fd.tier)}</span>` : ''}${fd?.shiny ? '<span class="tag">Shiny posible</span>' : ''}</p></header>
+    ${fd?.cp ? `<div class="kv"><div><b>${fmtN(fd.cp)}</b><span>PC con IV perfectos</span></div><div><b>${fmtN(fd.cpBoost)}</b><span>con clima a favor</span></div></div>` : ''}${bossBody(sp, tier, shadow)}`;
+}
+
+function speciesPage(id, flags = '') {
+  const sp = C.species(id);
+  if (!sp) return null;
+  const shadow = flags.includes('s');
+  return `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big')}<h1>${esc(sp.n)}${shadow ? ' oscuro' : ''}</h1><p class="meta">${typeChips(sp)}</p></header>
+    <div class="kv"><div><b>${fmtN(sp.sd)}</b><span>polvos por captura</span></div>${sp.cd ? `<div><b>${sp.cd}</b><span>caramelos para evolucionar</span></div>` : ''}</div>
+    ${sec('Para qué sirve', ratings(sp, C.usefulness(sp, shadow)) + owned(sp, shadow))}`;
+}
+
+const VERDICT = { transfer: 'Transferir', power: 'Subir', evolve: 'Evolucionar', keep: 'Conservar' };
+function monPage(i) {
+  const m = S.mons[i];
+  const sp = m && C.species(m.sp);
+  if (!sp) return null;
+  const u = C.usefulness(sp, m.sh);
+  const v = verdict(m);
+  const goal = (k) => (k.kind === 'raid' ? `${esc(k.sp.n)} es el nº ${k.rank} de tipo ${TYPE_ES[k.type]}` : `${esc(k.sp.n)} es el nº ${k.rank} en ${k.n}`);
+  const why = { transfer: () => esc(v.row.why), power: () => `${goal(v.row.k)} · ${fmtN(v.row.dust)} polvos hasta nivel ${v.row.target}${v.row.target > 40 ? ' (caramelos XL)' : ''}`, evolve: () => `A ${esc(v.row.to.n)}${v.row.candy ? ` por ${v.row.candy} caramelos` : ''}: ${goal(v.row.k)}`, keep: () => 'Nada que hacer con él ahora.' }[v.kind]();
+  const bar = (n, val) => `<span>${n}</span><i style="--p:${val / 15}"></i><b>${val}</b>`;
+  const mv = [m.f, m.c1, m.c2].map((x) => x && C.move(x)).filter(Boolean);
+  let h = `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big')}<h1>${esc(sp.n)}</h1>
+    <p class="meta"><span class="tag strong">PC ${fmtN(m.cp)}</span><span class="tag">Nivel ${m.lvl}</span>${[m.sh && 'Oscuro', m.pu && 'Purificado', m.lu && 'Con suerte', m.fav && 'Favorito'].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('')}</p></header>
+    <div class="vd ${v.kind}">${ico(v.kind)}<div><b>${VERDICT[v.kind]}</b><span>${why}</span></div></div>
+    <div class="ivs"><div class="ivp"><b>${ivPct(m)}</b><span>% IV</span></div><div class="iv">${bar('Atq', m.a)}${bar('Def', m.d)}${bar('PS', m.s)}</div></div>`;
+  if (mv.length) h += sec('Ataques', `<div class="rks">${mv.map((x) => `<span class="rk">${tyIcon(x.t, 22)}${esc(x.n)}</span>`).join('')}</div>`);
+  h += sec('Para qué sirve', ratings(sp, u));
+  const costs = [40, 50].filter((l) => m.lvl < l).map((l) => `<div><b>${fmtK(C.dustCost(m, l))}</b><span>polvos hasta nivel ${l}</span></div>`).join('');
+  if (costs) h += `<div class="kv">${costs}</div>`;
+  const fits = u.pvp.filter(C.pvpGrade).map((p) => ({ p, fit: C.pvpFit(p.sp, m, p.cap) }));
+  if (fits.length)
+    h += sec('En PvP', `<div class="lgs">${fits.map(({ p, fit }) => `<div class="lg"><b>${p.n}</b><span class="n">nº ${p.rank}</span>${fit
+      ? `<i style="--p:${fit.pct / 100}"></i><span>IV al ${fit.pct.toFixed(1).replace('.', ',')} % · nivel ${fit.lvl} · PC ${fmtN(fit.cp)}${fit.lvl > m.lvl ? ` · ${fmtK(C.dustCost(m, fit.lvl))} polvos` : ' · listo'}</span>`
+      : '<span>Ya se pasa del límite de PC.</span>'}</div>`).join('')}</div>`);
+  const evos = sp.ev.map((e) => C.species(e)).filter(Boolean);
+  if (evos.length) h += sec('Evoluciona a', evos.map((e) => `<a class="row" href="#s/${e.id}/${m.sh ? 's' : ''}">${sprite(e, '', 'sp sm')}<b>${esc(e.n)}</b><span class="val">${C.evoCandy(sp, e) || '—'} caramelos</span></a>`).join(''));
+  return h;
+}
+
+function eventPage(id) {
+  const e = S.events.find((x) => x.id === id);
+  if (!e) return null;
+  const now = Date.now();
+  const live = isLive(e, now) && isOpen(e, now);
+  let h = `<header class="dh${e.img ? ' art' : ''}">${e.img ? `<img class="bg" src="${esc(e.img)}" alt="">` : ''}
+    <p class="on">${live ? `<b class="live">En directo</b>${e.end ? ` quedan ${span(e.end - now)}` : ''}` : e.start > now ? `<b class="soon">Próximo</b> empieza en ${span(e.start - now)}` : ''}</p>
+    <h1>${esc(title(e))}</h1><p class="kd">${kind(e)} · ${esc(range(e))}</p></header><p class="what">${WHAT[e.type] || WHAT.default}</p>`;
+  if (e.bonuses.length) h += sec('Bonus', rail(e.bonuses.map((b) => { const p = bonusParts(b); return `<div class="bn">${p.big ? `<b>${esc(p.big)}</b>` : ''}<span>${esc(p.text)}</span></div>`; })));
+  const known = e.spawns.filter((s) => s.sp);
+  const dust = (s) => fmtN(s.sp.sd * e.dustX);
+  // Uno o dos protagonistas: cada uno con para qué sirve a la vista. Si son muchos, carátulas con los polvos.
+  if (known.length && known.length <= 2)
+    h += sec(known.length > 1 ? 'Protagonistas' : 'Protagonista', known.map((s) => `<a class="brow" href="#s/${s.sp.id}/${s.shadow ? 's' : ''}" style="--tc:${TYPE_COLOR[s.sp.t[0]]}"><span class="ps">${sprite(s.sp, s.img)}</span>
+      <span class="bi"><b>${esc(s.sp.n)}${s.shadow ? ' oscuro' : ''}</b><span class="ws">${dust(s)} polvos por captura${s.shiny ? ' · shiny posible' : ''}</span>${ratings(s.sp, C.usefulness(s.sp, s.shadow))}</span></a>`).join(''));
+  else if (known.length)
+    h += sec('Protagonistas', rail(known.map((s) => {
+      const u = C.usefulness(s.sp, s.shadow);
+      const use = C.raidGrade(u.raid) === 'good' ? 'Top en incursiones' : u.pvp.some((p) => C.pvpGrade(p) === 'good') ? 'Meta en PvP' : C.raidGrade(u.raid) || u.pvp.some(C.pvpGrade) ? 'Útil' : 'No destaca';
+      return tile(s.sp, { href: `#s/${s.sp.id}/${s.shadow ? 's' : ''}`, img: s.img, chip: dust(s), tag: (s.shadow ? DARK : '') + (s.shiny ? mark('sparkles', 'Shiny posible') : ''), sub: use });
+    })), '<span>polvos por captura</span>');
+  for (const b of e.bosses) {
+    if (!b.sp) continue;
+    const tier = b.tier === 'mega' ? undefined : b.tier;
+    const info = bossInfo(b.sp, tier);
+    const rows = info.team.length ? info.team : [info.gen.mega, ...info.gen.top].filter(Boolean).slice(0, 6);
+    h += sec(`${info.team.length ? 'Tu equipo contra' : 'Los mejores contra'} ${esc(b.sp.n)}`, weakRow(b.sp) + rail(rows.map((r) => teamTile(r, info.ref))), `<a href="#j/${bossKey(b)}">Ficha ${ico('chevron')}</a>`);
+  }
+  for (const b of e.maxBoss) h += sec(`Jefe Max: ${esc(b.sp.n)}`, weakRow(b.sp) + tips([['bulb', 'Solo luchan tus Pokémon con Dinamax; el archivo de Poke Genie no dice cuáles lo son.']]));
+  if (e.cat.id === 'pvp') {
+    for (const lg of C.LEAGUES.filter((l) => l.re.test(e.name))) {
+      const best = S.mons.length ? analysis().pvpBest[lg.cap].slice(0, 10) : [];
+      h += best.length
+        ? sec(`${lg.n}: tus mejores`, rail(best.map((x) => monTile(x.m, { sp: x.u.sp, chip: `nº ${x.u.rank}`, sub: `IV al ${x.fit.pct.toFixed(0)} %` }))))
+        : sec(`${lg.n}: lo más fuerte`, rail(C.topPvp(lg.cap, 10).map((r) => tile(r.sp, { href: `#s/${r.sp.id}/${r.sh ? 's' : ''}`, chip: `nº ${r.rank}`, tag: r.sh ? 'Oscuro' : '' }))));
+    }
+    if (/\bcup\b/i.test(e.name)) h += tips([['bulb', 'Incluye una copa con reglas propias: no todos estos Pokémon valen en ella.']]);
+  }
+  const tp = (TIPS[e.type] || []).map((t) => ['bulb', t]);
+  if (tp.length) h += sec('Cómo aprovecharlo', tips(tp));
+  if (e.link) h += `<a class="btn wide" href="${esc(e.link)}" target="_blank" rel="noopener">Todos los detalles en LeekDuck ${ico('external')}</a>`;
+  return h;
+}
+
+// ---------- Navegación ----------
+const TABS = { hoy, eventos, incursiones, coleccion };
+let tab = 'hoy';
+let hops = 0; // saltos dentro de la app: decide si «volver» retrocede o va a la pestaña
+const scrolls = {};
+
+function wire(root) {
+  for (const r of $$('.rail.fx', root)) {
+    // La carátula enfocada es la primera que asoma entera por la izquierda.
+    const set = () => {
+      const first = [...r.children].find((t) => t.offsetLeft + t.offsetWidth / 2 > r.scrollLeft);
+      for (const t of r.children) t.classList.toggle('f', t === first);
+    };
+    let raf = 0;
+    r.addEventListener('scroll', () => { raf ||= requestAnimationFrame(() => { raf = 0; set(); }); }, { passive: true });
+    set();
+  }
+  fillScores();
+}
+let filling = 0;
+// Un jefe por turno, para no bloquear la pantalla: su nota y, en las filas, las caras del equipo.
+function fillScores() {
+  clearTimeout(filling);
+  const el = $('[data-boss]:not([data-ok])');
+  if (!el) return;
+  el.dataset.ok = 1;
+  const [id, flags] = el.dataset.boss.split('/');
+  const sp = C.species(id);
+  if (sp) {
+    const info = bossInfo(sp, +flags.replace(/\D/g, '') || undefined);
+    const chip = $('.r', el);
+    if (info.score != null) { chip.textContent = `${info.score} %`; chip.hidden = false; }
+    const tm = $('.tm', el);
+    if (tm) {
+      const rows = (info.team.length ? info.team : info.gen.top).slice(0, 6);
+      tm.innerHTML = rows.map((r) => sprite(r.sp)).join('');
+      // Las caras son imágenes sin texto: el nombre del equipo va en la etiqueta de la fila.
+      tm.setAttribute('role', 'img');
+      tm.setAttribute('aria-label', `${info.team.length ? 'Tu equipo' : 'Los mejores'}: ${rows.map((r) => r.sp.n).join(', ')}`);
+    }
+  }
+  filling = setTimeout(fillScores, 0);
+}
+
+function render() {
+  view.innerHTML = TABS[tab](Date.now());
+  view.dataset.tab = tab;
+  wire(view);
+  const cur = $(".tp [aria-pressed=\"true\"]", view); // el tipo elegido, a la vista
+  if (cur) cur.parentElement.scrollLeft = cur.offsetLeft - 160;
+}
+let opener = null; // lo que tenía el foco al abrir la ficha, para devolvérselo al cerrar
+const behind = (off) => { view.inert = $('#tabs').inert = off; };
+function showDetail(html) {
+  detail.innerHTML = `<button class="back" type="button" data-back aria-label="Volver">${ico('back')}</button>${html}`;
+  wire(detail);
+  if (detail.hidden) {
+    opener = document.activeElement;
+    document.documentElement.style.setProperty('--sy', `${scrollY}px`);
+    detail.hidden = false;
+    $('#scrim').hidden = false;
+    document.documentElement.classList.add('dt');
+    behind(true);
+  }
+  detail.scrollTop = 0;
+  detail.classList.remove('in');
+  void detail.offsetWidth; // reinicia la animación de entrada
+  detail.classList.add('in');
+  $('.back', detail)?.focus({ preventScroll: true });
+}
+function hideDetail() {
+  if (detail.hidden) return;
+  detail.hidden = true;
+  $('#scrim').hidden = true;
+  document.documentElement.classList.remove('dt');
+  behind(false);
+  opener?.focus?.({ preventScroll: true });
+}
+function route() {
+  const [head, a, b] = decodeURIComponent(location.hash.slice(1)).split('/');
+  const page = { e: eventPage, j: bossPage, p: (i) => monPage(+i), s: speciesPage }[head];
+  if (page) {
+    const html = page(a, b);
+    if (html) return showDetail(html);
+    if (!S.t) return; // el calendario aún no ha llegado: se reintenta al pintarlo
+    return location.replace(`#${tab}`);
+  }
+  hideDetail();
+  const next = TABS[head] ? head : 'hoy';
+  if (next !== tab || !view.firstChild) {
+    scrolls[tab] = scrollY;
+    tab = next;
+    const swap = () => { render(); scrollTo(0, scrolls[tab] || 0); };
+    if (view.firstChild && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(swap).ready.catch(() => {});
+    else swap();
+  }
+  for (const el of $$('#tabs a')) el.dataset.tab === tab ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current');
+}
+const goBack = () => (hops > 0 ? history.back() : (location.hash = `#${tab}`));
+
+let toastTimer = 0;
+function toast(text, bad) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.classList.toggle('bad', !!bad);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+async function importFrom(getText, demo) {
   try {
-    const res = await fetch(FEED, { cache: 'no-store' });
-    if (!res.ok) throw new Error(res.status);
-    const data = await res.json();
-    if (!Array.isArray(data)) throw new Error('formato');
-    // Si no ha cambiado nada no se repinta, para no cerrar lo que esté desplegado.
-    const same = JSON.stringify(cached?.data) === JSON.stringify(data);
-    store.set('ago.events', { t: Date.now(), data });
-    if (same && EVENTS.length) $('#status').textContent = 'Actualizado ahora';
-    else setEvents(data, Date.now());
-  } catch {
-    if (EVENTS.length) $('#status').textContent = 'Sin conexión · datos guardados';
-    else $('#list').innerHTML = `<div class="empty"><h3>No se han podido cargar los eventos</h3><p>Comprueba la conexión y vuelve a intentarlo.</p><button class="btn" type="button" data-retry>Reintentar</button></div>`;
-  }
-  btn.classList.remove('spin');
-}
-
-// ---------- Mi cuenta ----------
-const monSub = (x) => `PC ${fmtN(x.m.cp)} · Nv ${x.m.lvl} · ${x.m.a}/${x.m.d}/${x.m.s} (${x.iv} %)`;
-const rowHead = (x) => `${monIcon(x.sp)}<div class="row-name">${esc(x.sp.n)}${x.m.sh ? pill('Oscuro', 'sh') : ''}${x.m.lu ? pill('Suerte', 'lucky') : ''}</div>`;
-const goalText = (k) => (k.kind === 'raid' ? `Incursiones: ${esc(k.sp.n)} es el nº ${k.rank} de tipo ${TYPE_ES[k.type]}` : `${k.n}: ${esc(k.sp.n)} es el nº ${k.rank} del meta · IV al ${k.fit.pct.toFixed(1)} %`);
-const ROWS = {
-  transfer: (x) => `${rowHead(x)}<div class="row-side" style="--c:var(--bad)">${x.iv} %<small>IV</small></div><div class="row-sub">${monSub(x)}</div><div class="row-why">${esc(x.why)}</div>`,
-  power: (x) => `${rowHead(x)}<div class="row-side" style="--c:#fcd34d">${fmtN(x.dust)}<small>polvos → nv ${x.target}</small></div><div class="row-sub">${monSub(x)}</div>
-    <div class="row-why">${goalText(x.k)}${x.k.sp.mg || x.k.sp !== x.sp ? '. Evoluciónalo antes de subirlo' : ''}${x.target > 40 ? '. Necesita caramelos XL' : ''}</div>`,
-  evolve: (x) => `${rowHead(x)}<div class="row-side" style="--c:var(--good)">${x.candy || '—'}<small>caramelos</small></div><div class="row-sub">${monSub(x)}</div><div class="row-why">Evoluciona a ${esc(x.to.n)}. ${goalText(x.k)}</div>`,
-};
-const TABS = [
-  { id: 'transfer', n: 'Transferir', c: 'var(--bad)', hint: 'No aportan a incursiones ni a PvP y tienes otro mejor. Nunca aparecen aquí legendarios, con suerte ni favoritos.' },
-  { id: 'power', n: 'Subir', c: '#fcd34d', hint: 'Dónde rinden más tus polvos: los mejores de cada línea útil, ordenados por lo arriba que están en el meta.' },
-  { id: 'evolve', n: 'Evolucionar', c: 'var(--good)', hint: 'Sin evolucionar todavía, y su forma final te serviría en incursiones o en PvP.' },
-];
-
-function renderAccount() {
-  const has = MONS.length > 0;
-  let html = `<div class="acc-head"><h2>Mi cuenta</h2><p>${has ? `${fmtN(MONS.length)} Pokémon importados${META.date ? ` el ${new Date(META.date).toLocaleDateString('es-ES')}` : ''}. Solo se guardan en este dispositivo.` : 'Importa tu colección y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión.'}</p></div>
-    <div class="card">
-      <div class="btns">
-        <label class="btn primary">${ico('upload')}${has ? 'Actualizar colección' : 'Importar de Poke Genie'}<input type="file" id="file" accept=".csv,text/csv,text/plain"></label>
-        ${has ? '' : '<button class="btn" type="button" data-demo>Probar con un ejemplo</button>'}
-      </div>
-      ${msg ? `<p class="msg ${msg.cls}" role="status">${esc(msg.text)}</p>` : ''}
-      ${META.demo ? '<p class="demo-note">Estás viendo una colección de ejemplo. Importa la tuya para sustituirla.</p>' : ''}
-      <details class="how"><summary>Cómo sacar el archivo de Poke Genie</summary><ol>
-        <li>Instala Poke Genie (gratis, iPhone y Android) y escanea tus Pokémon con su escaneo automático.</li>
-        <li>En su lista de Pokémon escaneados, abre el menú y elige exportar a CSV.</li>
-        <li>Guarda el archivo en el móvil y selecciónalo aquí con el botón de importar.</li>
-        <li>Repítelo cuando tu colección cambie: la app no puede leer tu cuenta directamente.</li>
-      </ol></details>
-    </div>`;
-  if (has) {
-    const a = getAnalysis();
-    const tab = TABS.find((t) => t.id === accTab);
-    const list = a[accTab];
-    html += `<div class="seg" role="tablist">${TABS.map((t) => `<button type="button" role="tab" data-tab="${t.id}" aria-selected="${t.id === accTab}" style="--c:${t.c}"><b>${a[t.id].length}</b><span>${t.n}</span></button>`).join('')}</div>
-      <p class="hint">${tab.hint}${accTab === 'transfer' && !META.hasShiny ? ' El archivo no indica cuáles son shiny: compruébalo en el juego antes de transferir.' : ''}</p>
-      <div class="rows">${list.slice(0, accLimit).map((x, n) => `<div class="row" style="--n:${n}">${ROWS[accTab](x)}</div>`).join('') || '<div class="empty"><p>Nada que hacer aquí por ahora.</p></div>'}</div>
-      ${list.length > accLimit ? `<button class="btn" type="button" data-more>Ver ${Math.min(100, list.length - accLimit)} más</button>` : ''}
-      <div class="wipe"><button class="btn danger" type="button" data-wipe>${ico('trash')}Borrar mi colección</button></div>`;
-  }
-  $('#cuenta').innerHTML = html;
-}
-
-function setMons(text, demo) {
-  const { mons, skipped, hasShiny } = C.importMons(text);
-  if (!mons.length) throw new Error('No he encontrado ningún Pokémon en el archivo.');
-  const meta = { date: Date.now(), demo, hasShiny };
-  if (!store.set('ago.mons', mons)) throw new Error('No hay espacio en el dispositivo para guardar la colección.');
-  store.set('ago.meta', meta);
-  MONS = mons;
-  META = meta;
-  analysis = null;
-  accLimit = 40;
-  msg = { cls: 'fine', text: `Importados ${fmtN(mons.length)} Pokémon.${skipped.length ? ` ${skipped.length} filas no se han reconocido (${skipped.slice(0, 3).join(', ')}${skipped.length > 3 ? '…' : ''}).` : ''}` };
-  if (EVENTS.length) renderEvents(); // los detalles ya desplegados se recalculan con la colección nueva
-}
-
-async function onAccount(ev) {
-  const t = ev.target;
-  try {
-    if (ev.type === 'change' && t.id === 'file' && t.files[0]) setMons(await t.files[0].text(), false);
-    else if (ev.type !== 'click') return;
-    else if (t.closest('[data-demo]')) setMons(await (await fetch('ejemplo.csv')).text(), true);
-    else if (t.closest('[data-tab]')) { accTab = t.closest('[data-tab]').dataset.tab; accLimit = 40; msg = null; }
-    else if (t.closest('[data-more]')) accLimit += 100;
-    else if (t.closest('[data-wipe]')) {
-      const btn = t.closest('[data-wipe]');
-      if (!btn.dataset.sure) { btn.dataset.sure = 1; btn.lastChild.textContent = 'Toca otra vez para borrarla'; return; }
-      store.del('ago.mons'); store.del('ago.meta');
-      MONS = []; META = {}; analysis = null; msg = { cls: 'fine', text: 'Colección borrada de este dispositivo.' };
-      if (EVENTS.length) renderEvents();
-    } else return;
+    toast(setMons(await getText(), demo));
+    render();
   } catch (err) {
     // Los fallos de red llegan como TypeError con texto técnico en inglés.
-    msg = { cls: 'err', text: err instanceof TypeError ? 'No he podido leer el archivo. Comprueba la conexión y vuelve a intentarlo.' : err.message };
+    toast(err instanceof TypeError ? 'No he podido leer el archivo. Comprueba la conexión y vuelve a intentarlo.' : err.message, true);
   }
-  renderAccount();
 }
+const repaint = (same) => {
+  for (const b of $$('[data-refresh]')) b.classList.remove('spin');
+  if (same && view.firstChild) {
+    const foot = $('.foot', view);
+    if (foot && tab === 'hoy') foot.textContent = S.offline ? 'Sin conexión · datos guardados' : 'Actualizado ahora';
+    return;
+  }
+  const first = !view.firstChild || $('.sk', view);
+  if ((detail.hidden && tab !== 'coleccion') || first) render(); // Colección no depende del calendario
+  if (first && S.events.length) {
+    view.classList.add('intro');
+    setTimeout(() => view.classList.remove('intro'), 1800);
+    if (detail.hidden) route(); // por si se abrió directamente en la ficha de un evento
+  }
+};
 
-// ---------- Navegación y arranque ----------
-function route(animate) {
-  const view = location.hash === '#cuenta' ? 'cuenta' : 'eventos';
-  const apply = () => {
-    for (const s of $$('.view')) s.hidden = s.id !== view;
-    $('#chips').hidden = view !== 'eventos';
-    $('#tabbar').dataset.active = view;
-    for (const a of $$('#tabbar a')) a.dataset.view === view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-    if (view === 'cuenta') renderAccount();
+function onClick(ev) {
+  const t = ev.target;
+  const hit = (s) => t.closest(s);
+  let el;
+  if (hit('[data-back]') || t.id === 'scrim') goBack();
+  else if ((el = hit('[data-refresh]'))) { el.classList.add('spin'); refresh(repaint); }
+  else if ((el = hit('[data-f]'))) { ui.filter = el.dataset.f; store.set('ago.filter', ui.filter); render(); }
+  else if ((el = hit('[data-seg]'))) { ui.seg = el.dataset.seg; ui.lim = 0; render(); }
+  else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; const x = $('.tp', view).scrollLeft; render(); $('.tp', view).scrollLeft = x; }
+  else if ((el = hit('[data-more]'))) { ui[el.dataset.more] += 60; if (el.dataset.more === 'limAll') $('#all').innerHTML = allGrid(); else render(); }
+  else if (hit('[data-demo]')) importFrom(async () => (await fetch('ejemplo.csv')).text(), true);
+  else if ((el = hit('[data-wipe]'))) {
+    if (!el.dataset.sure) { el.dataset.sure = 1; el.lastElementChild.textContent = 'Toca otra vez para borrarla'; return; }
+    wipe();
+    toast('Colección borrada de este dispositivo.');
+    render();
     scrollTo(0, 0);
-  };
-  // Si la transición no puede arrancar (pestaña oculta), apply se ejecuta igual; solo se silencia el aviso.
-  if (animate && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(apply).ready.catch(() => {});
-  else apply();
-}
-
-function toggle(card) {
-  const e = EVENTS.find((x) => x.id === card.dataset.id);
-  const body = $('.ev-body', card);
-  const open = !card.classList.contains('open');
-  if (open && !body.dataset.ready) {
-    body.firstElementChild.innerHTML = details(e);
-    body.dataset.ready = 1;
   }
-  body.inert = !open;
-  $('.ev-head', card).setAttribute('aria-expanded', open);
-  requestAnimationFrame(() => card.classList.toggle('open', open)); // un fotograma después, para que el contenido nuevo anime
 }
 
 async function boot() {
-  $('#refresh').innerHTML = ico('refresh');
-  $('#tabbar a[data-view="eventos"]').innerHTML = `${ico('calendar')}Eventos`;
-  $('#tabbar a[data-view="cuenta"]').innerHTML = `${ico('user')}Mi cuenta`;
-  $('#list').innerHTML = '<div class="sk"></div>'.repeat(4);
+  for (const a of $$('#tabs a')) a.insertAdjacentHTML('afterbegin', ico(a.dataset.tab));
+  view.innerHTML = skeleton;
   try {
     C.init(await (await fetch('data.json')).json());
   } catch {
-    $('#list').innerHTML = '<div class="empty"><h3>No se han podido cargar los datos del juego</h3><p>Recarga la página con conexión.</p></div>';
+    view.innerHTML = '<div class="empty"><h2>No se han podido cargar los datos del juego</h2><p>Recarga la página con conexión.</p></div>';
     return;
   }
-  MONS = MONS.filter((m) => C.species(m.sp)); // por si una actualización de datos retira una especie
-
-  $('#list').addEventListener('click', (ev) => {
-    if (ev.target.closest('[data-retry]')) return loadEvents();
-    const head = ev.target.closest('.ev-head');
-    if (head) toggle(head.parentElement);
+  dropUnknown();
+  document.addEventListener('click', onClick);
+  document.addEventListener('input', (ev) => {
+    if (ev.target.id === 'q') $('#hits').innerHTML = bossResults(ev.target.value);
+    else if (ev.target.id === 'cq') { ui.q = ev.target.value; ui.limAll = 30; $('#all').innerHTML = allGrid(); }
   });
-  $('#chips').addEventListener('click', (ev) => {
-    const chip = ev.target.closest('.chip');
-    if (!chip) return;
-    filter = chip.dataset.f;
-    store.set('ago.filter', filter);
-    renderChips();
-    renderEvents();
+  document.addEventListener('change', (ev) => {
+    const t = ev.target;
+    if (t.id === 'file' && t.files[0]) importFrom(() => t.files[0].text(), false);
+    else if (t.id === 'sort') { ui.sort = t.value; $('#all').innerHTML = allGrid(); }
   });
-  $('#refresh').addEventListener('click', loadEvents);
-  $('#cuenta').addEventListener('click', onAccount);
-  $('#cuenta').addEventListener('change', onAccount);
-  // Icono que no existe para una forma concreta: se cae al de la especie y, si tampoco, se oculta.
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !detail.hidden) goBack(); });
+  // Un icono que no existe pasa al siguiente repuesto y, si no queda ninguno, se oculta.
   document.addEventListener('error', (ev) => {
     const img = ev.target;
     if (img.tagName !== 'IMG') return;
-    if (img.dataset.fb && img.src !== img.dataset.fb) img.src = img.dataset.fb;
-    else img.style.visibility = 'hidden';
+    const rest = (img.dataset.fb || '').split(' ').filter(Boolean);
+    if (rest.length) { img.dataset.fb = rest.slice(1).join(' '); img.src = rest[0]; } else img.style.visibility = 'hidden';
   }, true);
-  addEventListener('hashchange', () => route(true));
-  setInterval(() => {
-    const now = Date.now();
-    for (const card of $$('.ev')) {
-      const e = EVENTS.find((x) => x.id === card.dataset.id);
-      if (e) $('.when', card).textContent = when(e, now);
-    }
-  }, 60000);
-
+  addEventListener('hashchange', () => { hops++; route(); });
+  // Cada minuto se refrescan cuentas atrás y barras, sin tocar lo que el usuario tenga abierto o deslizado.
+  setInterval(() => { if (detail.hidden && scrollY < 40 && tab === 'hoy' && S.events.length && !$$('.rail', view).some((r) => r.scrollLeft > 0)) render(); }, 60000);
   route();
-  loadEvents();
+  refresh(repaint);
 }
 
 boot();

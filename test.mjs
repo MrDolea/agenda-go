@@ -59,6 +59,14 @@ assert.equal(C.move(team[0].c).t, 'rock');
 assert(new Set(team.map((r) => r.m)).size === 6, 'sin repetir Pokémon');
 assert(evolve.some((r) => r.evo.sp.id === 'rampardos'));
 
+// Mejores por tipo: solo entran los que atacan con un cargado de ese tipo, megas y evoluciones incluidas
+for (const type of C.TYPES) {
+  const best = C.raidTeam(C.typeBoss(type), mons);
+  assert([...best.team, ...best.evolve.map((r) => r.evo)].every((r) => C.move(r.c).t === type), `equipo de tipo ${type}`);
+}
+assert(C.raidTeam(C.typeBoss('rock'), mons).team.length > 0);
+assert(C.allSpecies().length > 1000);
+
 // PvP: el encaje nunca pasa del 100 % y algún IV lo alcanza
 const azu = sp('azumarill');
 let max = 0;

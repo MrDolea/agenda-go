@@ -189,10 +189,13 @@ export const sameLine = (sp) => new Set(family(root(sp)).map((f) => f.id));
 // Mejor equipo del jugador contra un jefe: una mega como máximo, avisos de MT y de evoluciones que entrarían.
 export function raidTeam(boss, mons, size = 6) {
   const rows = [];
+  // Contra un jefe de typeBoss solo cuentan los que atacan con ese tipo.
+  const fits = (s) => !boss.weak || D.moves[s.c].t === boss.weak;
   for (const m of mons) {
     const sp = BY[m.sp];
     if (!sp?.fm.length || !sp.cm.length) continue;
     const row = { m, sp, ...scoreMon(m, boss, sp) };
+    if (!fits(row)) continue;
     const att = stats(sp, m);
     const tm = bestSet(sp, att, boss, { elite: false });
     const etm = bestSet(sp, att, boss);
@@ -201,11 +204,11 @@ export function raidTeam(boss, mons, size = 6) {
     if (!m.sh) // los Pokémon oscuros no pueden megaevolucionar
       for (const mg of megasOf(sp)) {
         const s = scoreMon(m, boss, mg);
-        if (!row.mega || s.er > row.mega.er) row.mega = { sp: mg, ...s };
+        if (fits(s) && (!row.mega || s.er > row.mega.er)) row.mega = { sp: mg, ...s };
       }
     for (const e of finals(sp)) {
       const s = bestSet(e, stats(e, m), boss, { elite: false });
-      if (!row.evo || s.er > row.evo.er) row.evo = { sp: e, ...s };
+      if (fits(s) && (!row.evo || s.er > row.evo.er)) row.evo = { sp: e, ...s };
     }
     rows.push(row);
   }
@@ -227,6 +230,10 @@ export function raidTeam(boss, mons, size = 6) {
     .slice(0, 3);
   return { team, mega, evolve };
 }
+
+// Jefe ficticio débil solo a un tipo: sirve para ordenar atacantes de ese tipo.
+export const typeBoss = (type) => ({ t: [], weak: type, def: 180, y: (a) => 900 / a.d });
+export const allSpecies = () => D.species;
 
 const PERFECT = { a: 15, d: 15, s: 15, lvl: 40 };
 
