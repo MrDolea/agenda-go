@@ -95,4 +95,33 @@ if (process.argv.includes('-v')) {
   console.log('Subir:', an.power.map((x) => `${x.sp.n} ${x.goal} →${x.target} ${x.dust}`).join(', '));
   console.log('Evolucionar:', an.evolve.map((x) => `${x.sp.n}→${x.to.n} (${x.candy})`).join(', '));
 }
+// sw.js: la red va primero y la copia guardada solo sirve cuando no hay conexión.
+{
+  const kept = new Map();
+  const on = {};
+  let online = true;
+  const env = {
+    self: { addEventListener: (n, f) => { on[n] = f; }, skipWaiting() {}, clients: { claim() {} } },
+    location: { origin: 'https://app.test' },
+    caches: { open: async () => ({ put: async (req, res) => { kept.set(new URL(req.url).pathname, res); } }), match: async (req) => kept.get(new URL(req.url).pathname) },
+    fetch: async (req) => { if (!online) throw new TypeError('sin red'); return { ok: true, body: `red:${req.url}`, clone: () => ({ body: `copia:${req.url}` }) }; },
+    Response: { error: () => 'error' },
+    URL,
+  };
+  new Function(...Object.keys(env), read('./sw.js'))(...Object.values(env));
+  const ask = async (url, method = 'GET') => {
+    let out;
+    const waits = [];
+    on.fetch({ request: { url, method }, respondWith: (p) => { out = p; }, waitUntil: (p) => waits.push(p) });
+    const res = await out;
+    await Promise.all(waits);
+    return res;
+  };
+  assert.equal((await ask('https://app.test/app.js')).body, 'red:https://app.test/app.js');
+  assert.equal(await ask('https://otra.test/icono.png'), undefined, 'lo ajeno no se toca');
+  assert.equal(await ask('https://app.test/app.js', 'POST'), undefined);
+  online = false;
+  assert.equal((await ask('https://app.test/app.js?v=2')).body, 'copia:https://app.test/app.js');
+  assert.equal(await ask('https://app.test/nunca-visto.js'), 'error');
+}
 console.log('OK: todas las comprobaciones pasan');

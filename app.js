@@ -15,6 +15,7 @@ const PATHS = {
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   back: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  install: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
@@ -71,6 +72,12 @@ function card(e, now) {
     ${live && e.start && e.end ? `<span class="pg"><i style="--p:${progress(e, now).toFixed(3)}"></i></span>` : ''}</a>`;
 }
 
+// ---------- Instalar ----------
+let installEvt = null; // la invitación a instalar que guarda el navegador (Chrome y parecidos)
+addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installEvt = ev; });
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const installRow = () => (installed() ? '' : `<button class="promo" type="button" data-install><b>Instala la app</b><span>Ábrela desde tu pantalla de inicio, también sin conexión.</span>${ico('install')}</button>`);
+
 // ---------- Hoy ----------
 const bossOf = (e) => {
   const b = e.bosses.find((x) => x.sp);
@@ -110,7 +117,7 @@ function hoy(now) {
     h += `<a class="promo" href="#coleccion"><b>Importa tu colección</b><span>Verás tu equipo contra cada jefe y qué subir.</span>${ico('chevron')}</a>`;
   }
   const min = Math.round((now - S.t) / 60000);
-  return `${h}<p class="foot">${S.offline ? 'Sin conexión · datos guardados' : min < 1 ? 'Actualizado ahora' : `Actualizado hace ${span(min * 60000)}`}</p>${credits}`;
+  return `${h}${installRow()}<p class="foot">${S.offline ? 'Sin conexión · datos guardados' : min < 1 ? 'Actualizado ahora' : `Actualizado hace ${span(min * 60000)}`}</p>${credits}`;
 }
 
 // ---------- Eventos ----------
@@ -179,7 +186,7 @@ function allGrid() {
 function coleccion() {
   if (!S.mons.length)
     return `<div class="onb"><div class="fan" aria-hidden="true">${['kyogre', 'rayquaza', 'mewtwo'].map((id) => C.species(id)).filter(Boolean).map((sp) => `<span class="tile" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp)}</span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
-      <label class="btn p">${ico('upload')}Importar de Poke Genie<input type="file" id="file" accept=".csv,text/csv,text/plain"></label>
+      <label class="btn p">${ico('upload')}Importar de Poke Genie<input type="file" accept=".csv,text/csv,text/plain"></label>
       <button class="btn" type="button" data-demo>Probar con un ejemplo</button>${how}</div>${credits}`;
   const a = analysis();
   ui.type ||= a.power.find((x) => x.k.type)?.k.type || 'dragon';
@@ -187,10 +194,11 @@ function coleccion() {
   const segTile = { transfer: (x) => ({ chip: `${x.iv} %`, sub: `PC ${fmtN(x.m.cp)}` }), power: (x) => ({ chip: fmtK(x.dust), sub: upSub(x) }), evolve: (x) => ({ chip: x.candy || '—', sub: `a ${esc(x.to.n)}` }) }[ui.seg];
   const hint = { transfer: `IV de cada uno. Nunca aparecen legendarios, con suerte ni favoritos.${S.meta.hasShiny ? '' : ' El archivo no marca los shiny: compruébalo en el juego.'}`, power: 'Polvos para subir cada uno al nivel indicado, del más alto en el meta al más bajo.', evolve: 'Caramelos que cuesta cada evolución.' }[ui.seg];
   const ti = typeInfo(ui.type);
+  const age = Date.now() - S.meta.date;
   const shown = ui.lim || 12;
   const segTiles = seg.slice(0, shown).map((x) => monTile(x.m, { sp: x.sp, ...segTile(x) }));
   let h = `<div class="bar"><h1>Colección</h1><span class="count">${fmtN(S.mons.length)}</span></div>
-    ${S.meta.demo ? '<p class="demo">Colección de ejemplo. Importa la tuya para sustituirla.</p>' : ''}
+    <div class="fresh"><span>${S.meta.demo ? 'Colección de ejemplo' : S.meta.date ? `Importada ${age < 60000 ? 'ahora' : `hace ${span(age)}`}` : 'Tu colección'}</span><label class="btn">${ico('upload')}${S.meta.demo ? 'Importar la mía' : 'Actualizar'}<input type="file" accept=".csv,text/csv,text/plain"></label></div>
     <div class="seg" role="tablist">${SEG.map(([id, n]) => `<button type="button" role="tab" data-seg="${id}" aria-selected="${id === ui.seg}"><b>${a[id].length}</b><span>${n}</span></button>`).join('')}</div>
     <p class="hint">${hint}</p>
     ${ui.lim ? `<div class="grid">${segTiles.join('')}</div>` : rail(segTiles)}
@@ -203,8 +211,7 @@ function coleccion() {
   }
   h += sec('Todos', `<div class="tools"><label class="field">${ico('search')}<input id="cq" type="search" placeholder="Buscar en tu colección" autocomplete="off" value="${esc(ui.q)}" aria-label="Buscar en tu colección"></label>
     <select id="sort" aria-label="Ordenar">${[['cp', 'PC'], ['iv', 'IV'], ['name', 'Nombre']].map(([v, n]) => `<option value="${v}"${v === ui.sort ? ' selected' : ''}>${n}</option>`).join('')}</select></div><div id="all">${allGrid()}</div>`);
-  return `${h}<div class="acts"><label class="btn">${ico('upload')}Actualizar colección<input type="file" id="file" accept=".csv,text/csv,text/plain"></label>
-    <button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
+  return `${h}<div class="acts"><button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
 }
 
 // ---------- Fichas ----------
@@ -495,6 +502,10 @@ function onClick(ev) {
   else if ((el = hit('[data-seg]'))) { ui.seg = el.dataset.seg; ui.lim = 0; render(); }
   else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; const x = $('.tp', view).scrollLeft; render(); $('.tp', view).scrollLeft = x; }
   else if ((el = hit('[data-more]'))) { ui[el.dataset.more] += 60; if (el.dataset.more === 'limAll') $('#all').innerHTML = allGrid(); else render(); }
+  else if (hit('[data-install]')) {
+    if (installEvt) { installEvt.prompt(); installEvt = null; }
+    else toast(/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'En Safari: toca Compartir y luego «Añadir a pantalla de inicio».' : 'Abre el menú del navegador y elige «Instalar aplicación» o «Añadir a pantalla de inicio».');
+  }
   else if (hit('[data-demo]')) importFrom(async () => (await fetch('ejemplo.csv')).text(), true);
   else if ((el = hit('[data-wipe]'))) {
     if (!el.dataset.sure) { el.dataset.sure = 1; el.lastElementChild.textContent = 'Toca otra vez para borrarla'; return; }
@@ -522,7 +533,7 @@ async function boot() {
   });
   document.addEventListener('change', (ev) => {
     const t = ev.target;
-    if (t.id === 'file' && t.files[0]) importFrom(() => t.files[0].text(), false);
+    if (t.type === 'file' && t.files[0]) importFrom(() => t.files[0].text(), false);
     else if (t.id === 'sort') { ui.sort = t.value; $('#all').innerHTML = allGrid(); }
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !detail.hidden) goBack(); });
@@ -535,7 +546,19 @@ async function boot() {
   }, true);
   addEventListener('hashchange', () => { hops++; route(); });
   // Cada minuto se refrescan cuentas atrás y barras, sin tocar lo que el usuario tenga abierto o deslizado.
-  setInterval(() => { if (detail.hidden && scrollY < 40 && tab === 'hoy' && S.events.length && !$$('.rail', view).some((r) => r.scrollLeft > 0)) render(); }, 60000);
+  const loaded = Date.now();
+  let asked = loaded;
+  // Al volver a la app se piden otra vez eventos y jefes. Si lleva medio día abierta se recarga entera, para traer también los datos del juego y la versión nueva.
+  const again = (resume) => {
+    const now = Date.now();
+    if (document.hidden) return;
+    if (resume && now - loaded > 12 * 3600e3 && navigator.onLine) location.reload();
+    else if (now - asked > 30 * 60e3) { asked = now; refresh(repaint); }
+  };
+  document.addEventListener('visibilitychange', () => again(true));
+  addEventListener('appinstalled', () => { installEvt = null; if (tab === 'hoy' && detail.hidden) render(); });
+  navigator.serviceWorker?.register('sw.js').catch(() => {}); // sin él la app funciona igual, solo que no abre sin conexión
+  setInterval(() => { again(); if (detail.hidden && scrollY < 40 && tab === 'hoy' && S.events.length && !$$('.rail', view).some((r) => r.scrollLeft > 0)) render(); }, 60000);
   route();
   refresh(repaint);
 }

@@ -1,8 +1,8 @@
-# Regenera data.json cada semana para que el meta, los ataques y los polvos sigan al día.
+# Regenera data.json cada día para que el meta, los ataques y los Pokémon nuevos sigan al día.
 name: Actualizar datos del juego
 on:
   schedule:
-    - cron: '17 5 * * 1'
+    - cron: '17 5 * * *'
   workflow_dispatch:
 permissions:
   contents: write

@@ -162,7 +162,7 @@ html.dt #view { transform: scale(.965); opacity: .45; }
 .cta .btn.p { flex: 1; }
 .hero .pg { margin-top: 16px; }
 
-.promo { display: grid; grid-template-columns: 1fr 20px; align-items: center; gap: 2px 12px; margin: 26px var(--pad) 0; padding: 14px 16px; border-radius: var(--r); background: var(--s2); }
+.promo { display: grid; grid-template-columns: 1fr 20px; align-items: center; gap: 2px 12px; width: calc(100% - 2 * var(--pad)); margin: 26px var(--pad) 0; text-align: left; padding: 14px 16px; border-radius: var(--r); background: var(--s2); }
 .promo b { font-size: 15px; }
 .promo span { grid-column: 1; font-size: 13px; color: var(--mu); }
 .promo .i { grid-area: 1 / 2 / 3; }
@@ -206,7 +206,8 @@ html.dt #view { transform: scale(.965); opacity: .45; }
 .fan .tile:nth-child(1) { rotate: -9deg; translate: 22px 14px; }
 .fan .tile:nth-child(2) { z-index: 1; box-shadow: 0 0 0 2px var(--tx); }
 .fan .tile:nth-child(3) { rotate: 9deg; translate: -22px 14px; }
-.demo { margin: 0 var(--pad) 12px; padding: 10px 12px; border-radius: var(--r); background: var(--s2); font-size: 13px; color: var(--mu); }
+.fresh { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 var(--pad) 12px; padding: 4px 4px 4px 12px; border-radius: var(--r); background: var(--s2); font-size: 13px; color: var(--mu); }
+.fresh .btn { flex: none; color: var(--tx); }
 .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 4px var(--pad) 10px; }
 .seg button { display: grid; gap: 4px; justify-items: start; padding: 12px; border-radius: var(--r); background: var(--s2); text-align: left; transition: background-color .2s, color .2s; }
 .seg b { font-size: 28px; line-height: 1; letter-spacing: -.03em; }
