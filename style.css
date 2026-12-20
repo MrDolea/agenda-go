@@ -22,7 +22,8 @@
 [hidden] { display: none !important; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 body {
-  font: 500 14px/1.35 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font: 500 14px/1.35 system-ui, sans-serif;
+  font-family: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--tx);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -320,9 +321,10 @@ html.dt #view { transform: scale(.965); opacity: .45; }
   .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 479px) {
-  /* En móvil el arte se ancla a la derecha y se amplía: su logotipo, que suele ir a la izquierda, queda fuera en vez de cortado. */
-  .hero { overflow: clip; }
-  .hero .art:not(.lone) { object-position: 100% 30%; transform: scale(1.2); transform-origin: 100% 25%; }
+  /* En móvil el arte ocupa un cuadrado anclado a la derecha: de una imagen 2:1 queda su mitad derecha a cualquier ancho,
+     y el logotipo, que suele ir a la izquierda, queda fuera en vez de cortado. Lo que baja de 330px lo tapa el velo. */
+  .hero { overflow: hidden; }
+  .hero .art:not(.lone) { height: auto; aspect-ratio: 1; object-position: 100% 0; }
 }
 @media (hover: hover) {
   .rail, .chips, .tp, .wk { scrollbar-width: thin; scrollbar-color: var(--s3) transparent; }
