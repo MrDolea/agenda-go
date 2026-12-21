@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +22,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -87,6 +87,7 @@ class OcrTest {
         Scans.setKnown("")
         Scans.state = 0
         var appraisal = false
+        var app = ""
         lateinit var sheet: View
         fun wait(ms: Long, done: () -> Boolean) {
             val end = SystemClock.elapsedRealtime() + ms
@@ -101,6 +102,7 @@ class OcrTest {
                         override fun onDraw(canvas: Canvas) = page(canvas, width, appraisal)
                     }
                     a.setContentView(sheet)
+                    app = a.Bridge().info()
                     a.Bridge().startScan()
                 }
                 wait(90_000) { Scans.state == 1 }
@@ -121,11 +123,12 @@ class OcrTest {
                     if (Color.red(p) > 230 && Color.green(p) > 230 && Color.blue(p) > 220) light++
                 }
                 val out = Scans.take()
-                val info = "círculo $before→$after, $light px claros, permiso ${Settings.canDrawOverlays(inst.targetContext)} · $out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
+                val info = "círculo $before→$after, $light px claros, app $app · $out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
                 Log.i("agendago-prueba", info)
                 assertEquals(info, 1 to 2, before to after)
                 assertTrue(info, light > 2000)
                 assertEquals(info, 1, out.getInt("known"))
+                assertTrue(info, out.getBoolean("badge") && JSONObject(app).getBoolean("overlay") && JSONObject(app).getString("version").startsWith("1."))
                 val scans = out.getJSONArray("scans")
                 assertEquals(info, 1, scans.length())
                 val s = scans.getJSONObject(0)

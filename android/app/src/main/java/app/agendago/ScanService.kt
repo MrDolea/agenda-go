@@ -62,6 +62,9 @@ object Scans {
     /** Lo que marca el círculo sobre el juego: 0, no hay ficha delante · 1, Pokémon sin guardar · 2, ya guardado. */
     @Volatile var state = 0
 
+    /** Si el círculo llegó a ponerse en pantalla en este escaneo, para el diagnóstico. */
+    @Volatile var badge = false
+
     /** Los Pokémon que la app ya tiene, que la web manda al empezar: uno por línea, «PC|PS|nombre». */
     @Synchronized fun setKnown(text: String) {
         known.clear()
@@ -110,7 +113,7 @@ object Scans {
 
     @Synchronized fun take(): JSONObject {
         val out = JSONObject().put("frames", frames).put("dump", dump ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL)
-            .put("reasons", JSONObject(reasons as Map<*, *>)).put("last", last).put("known", known.values.sumOf { it.size })
+            .put("reasons", JSONObject(reasons as Map<*, *>)).put("last", last).put("known", known.values.sumOf { it.size }).put("badge", badge)
             .put("scans", JSONArray(list.map {
                 JSONObject().put("name", it.name).put("cp", it.cp).put("hp", it.hp).put("a", it.a).put("d", it.d).put("s", it.s).put("lucky", it.lucky)
             }))
@@ -276,6 +279,7 @@ class ScanService : Service() {
             Scans.fail(e.toString()) // hay móviles que no dejan pintar encima aunque el permiso conste
             null
         }
+        Scans.badge = badge != null
         val reader = ImageReader.newInstance(dm.widthPixels, dm.heightPixels, PixelFormat.RGBA_8888, 2)
         images = reader
         display = p.createVirtualDisplay("agenda-go", dm.widthPixels, dm.heightPixels, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler)

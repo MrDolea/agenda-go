@@ -18,6 +18,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import org.json.JSONObject
 
 /** La app es la web de Agenda GO en una ventana propia, más un puente (window.Android) para el escáner. */
 class MainActivity : Activity() {
@@ -25,7 +26,6 @@ class MainActivity : Activity() {
     private var picker: ValueCallback<Array<Uri>>? = null
     private var scanning = false
     private var away = false // el escaneo dura mientras estás fuera, en el juego; al volver se termina
-    private var asked = false // el permiso del círculo se pide una vez por sesión; si no se da, se escanea sin él
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -82,6 +82,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        web.evaluateJavascript("dispatchEvent(new Event('app'))", null) // al volver de Ajustes puede haber cambiado el permiso del círculo
         if (!away) return
         away = false
         scanning = false
@@ -96,23 +97,11 @@ class MainActivity : Activity() {
 
     private fun capture() = startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), CAPTURE)
 
-    /** Antes de capturar: el permiso para pintar el círculo sobre el juego, que se da en una pantalla de Android. */
-    private fun overlay() {
-        if (asked || Settings.canDrawOverlays(this)) return capture()
-        asked = true
-        try {
-            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), OVERLAY)
-        } catch (e: ActivityNotFoundException) {
-            capture() // este móvil no tiene esa pantalla: se escanea sin círculo
-        }
-    }
-
     // Con el aviso permitido o sin él, se escanea igual.
-    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = overlay()
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = capture()
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        if (code == OVERLAY) capture()
-        else if (code == PICK) {
+        if (code == PICK) {
             picker?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data))
             picker = null
         } else if (code == CAPTURE && result == RESULT_OK && data != null) {
@@ -128,7 +117,25 @@ class MainActivity : Activity() {
         fun startScan() = runOnUiThread {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-            else overlay()
+            else capture()
+        }
+
+        /** Lo que la web enseña antes de escanear: la versión, si Android deja pintar el círculo sobre el juego, y el móvil (para el diagnóstico). */
+        @JavascriptInterface
+        fun info(): String = JSONObject().put("version", packageManager.getPackageInfo(packageName, 0).versionName)
+            .put("overlay", Settings.canDrawOverlays(this@MainActivity)).put("android", Build.VERSION.RELEASE)
+            .put("device", "${Build.MANUFACTURER} ${Build.MODEL}").toString()
+
+        /** Abre la pantalla de Android donde se permite el círculo; con `app`, o si este móvil no la tiene, la ficha de la app en Ajustes. */
+        @JavascriptInterface
+        fun askOverlay(app: Boolean) = runOnUiThread {
+            val me = Uri.parse("package:$packageName")
+            val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me)
+            try {
+                startActivity(if (app) details else Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, me))
+            } catch (e: ActivityNotFoundException) {
+                if (!app) startActivity(details)
+            }
         }
 
         /** Los Pokémon ya guardados (uno por línea, «PC|PS|nombre»), para que el círculo los reconozca sobre el juego. */
@@ -148,6 +155,5 @@ class MainActivity : Activity() {
         const val HOME = "https://mrdolea.github.io/agenda-go/"
         private const val PICK = 1
         private const val CAPTURE = 2
-        private const val OVERLAY = 3
     }
 }
