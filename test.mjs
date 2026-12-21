@@ -123,6 +123,8 @@ if (process.argv.includes('-v')) {
   assert.deepEqual([r.added, r.updated, r.same, r.unknown], [1, 0, 1, ['Bichito']]);
   assert.equal(r.mons.length, 2);
   assert.equal(base.length, 1, 'la colección original no se toca');
+  const rough = C.mergeScans([{ ...base[0], lvl: 27.5 }], [{ name: 'Treecko', cp: 839, hp: 94, ...tk }, { name: 'Treecko', cp: 839, hp: 0, ...tk }]);
+  assert.deepEqual([rough.updated, rough.same, rough.mons[0].lvl, C.knownLines(rough.mons)], [1, 1, 28, '839|94|Treecko'], 'nivel aproximado de un archivo: lo fijan los PS leídos');
   const powered = C.mergeScans(base, [raw('Treecko', sp('treecko'), up)]);
   assert.deepEqual([powered.added, powered.updated], [0, 1]);
   assert.deepEqual([powered.mons[0].lvl, powered.mons[0].f, powered.mons[0].fav], [30, 'x', 1], 'subido: conserva ataques y marcas');

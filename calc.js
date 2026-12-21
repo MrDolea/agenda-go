@@ -454,7 +454,8 @@ export function mergeScans(mons, scans) {
     const i = out.findIndex((x) => x.a === m.a && x.d === m.d && x.s === m.s && line.has(x.sp));
     const old = out[i];
     if (!old) { out.push(m); res.added++; }
-    else if (old.sp === m.sp && old.cp === m.cp) res.same++;
+    // Mismo PC con otro nivel: venía de un archivo con el nivel aproximado. Los PS leídos lo fijan, y con él que el círculo lo reconozca.
+    else if (old.sp === m.sp && old.cp === m.cp && (old.lvl === m.lvl || !raw.hp)) res.same++;
     else {
       // Al evolucionar cambian los ataques y no sabemos cuáles le han tocado.
       out[i] = { ...old, ...(old.sp === m.sp ? {} : { f: undefined, c1: undefined, c2: undefined }), sp: m.sp, cp: m.cp, lvl: m.lvl, lu: m.lu || old.lu };
