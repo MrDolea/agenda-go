@@ -28,12 +28,16 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /** Las líneas de texto reconocidas, con su caja. */
 fun lines(text: Text): List<Line> =
     text.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { Line(l.text, it.left, it.top, it.right, it.bottom) } }
 
-/** Lo leído en la sesión de escaneo, hasta que la web lo recoge. Vive en memoria: mientras se escanea, el servicio mantiene viva la app. */
+/**
+ * Lo leído en la sesión de escaneo, hasta que la web lo recoge. Vive en memoria: mientras se escanea, el servicio mantiene viva la app.
+ * shortcut: si la app se cierra a la fuerza en mitad de un escaneo, lo leído se pierde; guardarlo en disco si llega a pasar.
+ */
 object Scans {
     private val GAME = Regex("\\d\\s*/\\s*\\d+\\s*(PS|HP)", RegexOption.IGNORE_CASE)
     private val list = LinkedHashSet<Scan>()
@@ -87,7 +91,7 @@ object Scans {
  * Las imágenes se leen en el propio móvil y se descartan al momento; no se guardan ni salen de él.
  */
 class ScanService : Service() {
-    private var projection: MediaProjection? = null
+    @Volatile private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var images: ImageReader? = null
     private val thread = HandlerThread("scan").apply { start() }
@@ -150,7 +154,7 @@ class ScanService : Service() {
             img.close()
         }
         try {
-            val found = lines(Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0))))
+            val found = lines(Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS)) // con tope: si se atasca, se pasa a la siguiente imagen
             val read = Reader.read(w, h, found) { x, y -> bmp.getPixel(x, y) }
             Scans.frame(read.why, found, w, h)
             // Dos lecturas seguidas iguales: la ficha ya está quieta (al pasar de un Pokémon a otro las barras se animan).
@@ -178,12 +182,15 @@ class ScanService : Service() {
     override fun onDestroy() {
         val p = projection
         projection = null
-        handler.removeCallbacksAndMessages(null)
-        display?.release()
-        images?.close()
-        p?.stop()
-        ocr.close()
-        thread.quitSafely()
+        handler.removeCallbacks(tick)
+        // Se recoge en el hilo del escáner, cuando acabe con la imagen que tenga entre manos: cerrarle el lector a medias tumbaría la app.
+        handler.post {
+            display?.release()
+            images?.close()
+            p?.stop()
+            ocr.close()
+        }
+        thread.quitSafely() // antes de parar despacha lo ya encolado, la recogida incluida
         super.onDestroy()
     }
 

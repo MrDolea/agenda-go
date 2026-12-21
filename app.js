@@ -597,6 +597,7 @@ async function boot() {
   setInterval(() => { again(); if (detail.hidden && scrollY < 40 && tab === 'hoy' && S.events.length && !$$('.rail', view).some((r) => r.scrollLeft > 0)) render(); }, 60000);
   route();
   refresh(repaint);
+  if (window.Android) onScans(); // por si la página se ha recargado con un escaneo sin recoger
 }
 
 boot();

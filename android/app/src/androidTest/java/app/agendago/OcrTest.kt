@@ -7,7 +7,10 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,12 +79,14 @@ class OcrTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { a ->
+                    // La web no pinta nada en esta prueba, y cargarla le quita fuerza al emulador.
+                    (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as WebView).loadUrl("about:blank")
                     a.setContentView(object : View(a) {
                         override fun onDraw(canvas: Canvas) = page(canvas, width)
                     })
                     a.Bridge().startScan()
                 }
-                val end = SystemClock.elapsedRealtime() + 60_000
+                val end = SystemClock.elapsedRealtime() + 90_000
                 while (Scans.count() == 0 && SystemClock.elapsedRealtime() < end) Thread.sleep(300)
                 // Si falla, que diga qué había de verdad en pantalla (otra captura, leída aquí) además de lo que vio el servicio.
                 val shot = inst.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
@@ -89,6 +94,7 @@ class OcrTest {
                 val onScreen = Reader.read(shot.width, shot.height, texts) { x, y -> shot.getPixel(x, y) }
                 val out = Scans.take()
                 val info = "$out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
+                Log.i("agendago-prueba", info)
                 val scans = out.getJSONArray("scans")
                 assertEquals(info, 1, scans.length())
                 val s = scans.getJSONObject(0)

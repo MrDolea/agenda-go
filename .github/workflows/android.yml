@@ -38,7 +38,7 @@ jobs:
           profile: pixel_6 # pantalla de móvil real (1080 × 2400): la prueba de captura dibuja la ficha a ese tamaño
           disable-animations: true
           # Tras las pruebas, pasen o no, deja a la vista si algo se ha cerrado a la fuerza en el emulador.
-          script: gradle -p android --no-daemon connectedDebugAndroidTest; r=$?; adb logcat -d -b crash | tail -n 80; adb logcat -d | grep -E "chromium.*(rash|erminat|killed)|lowmemorykiller|Killing [0-9]+:app.agendago|ANR in|agendago.*(died|crash)" | tail -n 40; exit $r
+          script: gradle -p android --no-daemon connectedDebugAndroidTest; r=$?; adb logcat -d -b crash | tail -n 80; adb logcat -d | grep -E "chromium.*(rash|erminat|killed)|lowmemorykiller|Killing [0-9]+:app.agendago|ANR in|agendago.*(died|crash)|agendago-prueba" | tail -n 40; exit $r
       - name: Compilar
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}

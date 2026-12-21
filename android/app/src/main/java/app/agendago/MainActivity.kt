@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -26,6 +27,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        load()
+    }
+
+    private fun load() {
         web = WebView(this)
         setContentView(web)
         web.setBackgroundColor(0xFF0E0E10.toInt())
@@ -41,6 +46,13 @@ class MainActivity : Activity() {
                 } catch (e: ActivityNotFoundException) {
                     // sin navegador no hay dónde abrirlo
                 }
+                return true
+            }
+
+            // Android puede cerrar el motor de la web para dar memoria al juego. Sin esto cerraría la app entera, y con ella lo escaneado.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                load() // la ventana pasa a una web nueva, que al arrancar recoge lo escaneado
+                view.destroy()
                 return true
             }
         }
