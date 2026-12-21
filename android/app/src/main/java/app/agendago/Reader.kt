@@ -14,7 +14,10 @@ data class Line(val text: String, val l: Int, val t: Int, val r: Int, val b: Int
 data class Scan(val name: String, val cp: Int, val hp: Int, val a: Int, val d: Int, val s: Int, val lucky: Boolean)
 
 /** La cabecera de la ficha, que se ve con la valoración abierta o sin ella: basta para saber si ese Pokémon ya está guardado. */
-data class Seen(val name: String, val cp: Int, val hp: Int)
+data class Seen(val name: String, val cp: Int, val hp: Int) {
+    /** Dónde está el nombre en la pantalla: mientras siga ahí, la ficha es la misma. No cuenta al comparar dos cabeceras. */
+    var at: Line? = null
+}
 
 /**
  * Lo que la ficha enseña sin palabras: la estrella de favorito, cuántos destellos de variocolor hay a la vista,
@@ -144,7 +147,8 @@ object Reader {
     /**
      * Cuánto borde nítido hay en el fondo, en milésimas: la mayor de tres zonas donde no suele llegar el Pokémon (arriba a la derecha y los dos lados).
      * Medido sobre fichas reales: un fondo normal, desenfocado, da de 0 a 5; uno especial, que es un dibujo, de 22 a 39.
-     * Lo blanco no cuenta: son destellos o letras. Las zonas esquivan el marco y la etiqueta que pinta este escáner.
+     * Lo blanco no cuenta: son destellos o letras. Las zonas esquivan el marco y la etiqueta que pinta este escáner;
+     * la de arriba se queda en el 88 % del ancho, antes de donde el marco dobla la esquina de la pantalla.
      * shortcut: un Pokémon tan ancho que llegue a los lados pasa por dibujo; se toma la medida más baja de todas las miradas, por si se mueve.
      */
     fun sharp(w: Int, h: Int, px: (Int, Int) -> Int): Int {
@@ -162,7 +166,63 @@ object Reader {
             }
             return 1000 * n / all
         }
-        return maxOf(zone(w / 2, h * 15 / 1000, w * 97 / 100, h * 4 / 100), zone(w * 3 / 100, h * 12 / 100, w / 10, h * 24 / 100), zone(w * 9 / 10, h * 17 / 100, w * 97 / 100, h * 24 / 100))
+        return maxOf(zone(w / 2, h * 15 / 1000, w * 88 / 100, h * 4 / 100), zone(w * 3 / 100, h * 12 / 100, w / 10, h * 24 / 100), zone(w * 9 / 10, h * 17 / 100, w * 97 / 100, h * 24 / 100))
+    }
+
+    private const val COLS = 46
+    private const val ROWS = 78
+    private const val SPOTS = 24
+
+    /**
+     * La pantalla resumida en unos miles de puntos de luz (una columna cada 2 % del ancho, una fila cada 1 % del alto),
+     * para saber de un vistazo si se ha movido, sin leerla entera. No mira arriba ni pegado a los bordes,
+     * donde este escáner pinta su etiqueta y su marco.
+     */
+    fun sign(w: Int, h: Int, px: (Int, Int) -> Int): IntArray {
+        val out = IntArray(COLS * ROWS)
+        for (c in 0 until COLS) {
+            val x = w * (4 + 2 * c) / 100
+            for (r in 0 until ROWS) out[c * ROWS + r] = lum(px(x, h * (15 + r) / 100))
+        }
+        return out
+    }
+
+    /**
+     * ¿Se ha movido la pantalla entre dos resúmenes? `marks`: por dónde caen las marcas que este escáner pinta sobre el almacén
+     * (el centro de cada una); las columnas de su alrededor no cuentan, o ponerlas y quitarlas parecería movimiento.
+     * Tiene que cambiar en dos tercios del ancho: una animación suelta o el tirador de la lista no son moverse.
+     */
+    fun moved(a: IntArray, b: IntArray, w: Int, marks: List<Int> = emptyList()): Boolean {
+        var thirds = 0
+        for (t in 0 until 3) {
+            var cols = 0
+            for (c in COLS * t / 3 until COLS * (t + 1) / 3) {
+                val x = w * (4 + 2 * c) / 100
+                if (marks.any { abs(it - x) < w * 45 / 1000 }) continue
+                var hits = 0
+                for (r in 0 until ROWS) if (abs(a[c * ROWS + r] - b[c * ROWS + r]) >= 24) hits++
+                if (hits >= 2) cols++
+            }
+            if (cols >= 2) thirds++
+        }
+        return thirds >= 2
+    }
+
+    /** Lo que hay escrito en una línea, resumido en puntos de luz a tres alturas: para saber de un vistazo si sigue ahí. */
+    fun trace(at: Line, w: Int, h: Int, px: (Int, Int) -> Int): IntArray {
+        val out = IntArray(3 * SPOTS)
+        for (k in 0 until 3) {
+            val y = (at.t + (at.b - at.t) * (k + 1) / 4).coerceIn(0, h - 1)
+            for (i in 0 until SPOTS) out[k * SPOTS + i] = lum(px((at.l + (at.r - at.l) * (2 * i + 1) / (2 * SPOTS)).coerceIn(0, w - 1), y))
+        }
+        return out
+    }
+
+    /** ¿Ha cambiado lo escrito en esa línea? Tiene que cambiar la sexta parte de los puntos: una mota que pasa por encima no es irse. */
+    fun changed(a: IntArray, b: IntArray): Boolean {
+        var hits = 0
+        for (i in a.indices) if (abs(a[i] - b[i]) >= 40) hits++
+        return hits * 6 >= a.size
     }
 
     private fun lo(c: Int) = minOf(c shr 16 and 255, c shr 8 and 255, c and 255)
@@ -197,7 +257,7 @@ object Reader {
         // El nombre es el texto justo encima de los PS; «Pokémon con suerte» no cuenta.
         val name = lines.filter { it.t > cpLine.b && it.b <= (hpLine.t + hpLine.b) / 2 && it !== hpLine && norm(it.text).length >= 3 && !LUCKY.containsMatchIn(norm(it.text)) }
             .maxByOrNull { it.b } ?: return null to "sin nombre"
-        return Seen(name.text.trim(), CP.find(cpLine.text.replace(" ", ""))!!.groupValues[1].toInt(), HP.find(hpLine.text)!!.groupValues[2].toInt()) to "ok"
+        return Seen(name.text.trim(), CP.find(cpLine.text.replace(" ", ""))!!.groupValues[1].toInt(), HP.find(hpLine.text)!!.groupValues[2].toInt()).also { it.at = name } to "ok"
     }
 
     /**

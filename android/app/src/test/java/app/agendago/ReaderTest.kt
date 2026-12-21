@@ -192,6 +192,40 @@ class ReaderTest {
         assertTrue(Reader.grid(gw, gh, sheet) { x, y -> g[y * gw + x] }.isEmpty())
     }
 
+    /** El resumen con el que se sabe, sin leer la pantalla, si el almacén se ha movido: es lo que quita las marcas en cuanto se desliza. */
+    @Test fun notaSiElAlmacenSeMueve() {
+        val g = IntArray(w * h) { 0xF0F0F0 }
+        fun paint(l: Int, t: Int, r: Int, b: Int, color: Int) {
+            for (y in t until b) for (x in l until r) g[y * w + x] = color
+        }
+        val centres = listOf(162, 518, 875) // las casillas van algo a la izquierda, como en el juego
+        for (cx in centres) for (k in 0 until 4) for (y in 400 + 560 * k until 700 + 560 * k step 14) paint(cx - 110, y, cx + 110, y + 6, 0x406080) // cada Pokémon, a rayas
+        val still = Reader.sign(w, h) { x, y -> g[y * w + x] }
+        assertFalse(Reader.moved(still, still.copyOf(), w))
+        val slid = Reader.sign(w, h) { x, y -> g[minOf(h - 1, y + 6) * w + x] } // la lista, seis píxeles más arriba
+        assertTrue(Reader.moved(still, slid, w))
+        assertTrue(Reader.moved(still, slid, w, centres))
+        for (cx in centres) for (k in 0 until 3) paint(cx - 33, 697 + 560 * k, cx + 33, 763 + 560 * k, 0x3DDC84) // las marcas, puestas
+        val marked = Reader.sign(w, h) { x, y -> g[y * w + x] }
+        assertFalse(Reader.moved(still, marked, w, centres)) // ponerlas no es moverse, si se sabe dónde caen
+        assertTrue(Reader.moved(still, marked, w))
+        paint(900, 1000, 1040, 1300, 0xFFFFFF) // el tirador de la lista, a un lado: tampoco
+        assertFalse(Reader.moved(marked, Reader.sign(w, h) { x, y -> g[y * w + x] }, w, centres))
+    }
+
+    /** El nombre de la ficha, resumido: si deja de estar donde estaba, es que se ha pasado a otro Pokémon. */
+    @Test fun notaSiElNombreSeVa() {
+        val at = Line("Treecko", 400, 1065, 680, 1140)
+        for (x in 400 until 680 step 20) rect(x, 1070, x + 9, 1135, 0x44696C) // las letras
+        val name = Reader.trace(at, w, h) { x, y -> px[y * w + x] }
+        assertFalse(Reader.changed(name, name.copyOf()))
+        assertTrue(Reader.changed(name, Reader.trace(at, w, h) { x, y -> px[y * w + minOf(w - 1, x + 10)] })) // la ficha, deslizándose
+        assertTrue(Reader.changed(name, Reader.trace(at, w, h) { _, _ -> 0xFFFFFF })) // otra pantalla, en blanco
+        rect(500, 1090, 506, 1096, 0xFFFFFF) // una mota que pasa por encima no es irse
+        assertFalse(Reader.changed(name, Reader.trace(at, w, h) { x, y -> px[y * w + x] }))
+        assertEquals(at, read(page).seen!!.at) // la cabecera dice dónde está el nombre
+    }
+
     @Test fun sabeCualesDelAlmacenEstanGuardados() {
         fun tile(name: String, cp: Int, shiny: Boolean = false) = Tile(name, cp, shiny, false, 0, 0)
         Scans.setKnown("2150|130|Bulbasaur|1\n1800|110|Rhyperior|0\n900|80|Eevee\n700|60|Raichu (Alolan)|0")

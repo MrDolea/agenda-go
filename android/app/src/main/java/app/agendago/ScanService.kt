@@ -26,6 +26,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -34,14 +35,13 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executor
 import kotlin.math.abs
 
 /** La franja de arriba de la pantalla con lo blanco puro en negro sobre blanco: las cifras del PC, limpias del dibujo que tienen detrás. */
@@ -230,8 +230,8 @@ object Scans {
 data class Mark(val x: Int, val y: Int, val saved: Boolean)
 
 /**
- * Lo que se pinta sobre el juego. Con la ficha de un Pokémon delante, un marco alrededor de toda la pantalla y una etiqueta:
- * verde, ya guardado; rojo, sin guardar. Con el almacén delante, una marca sobre cada Pokémon: ✓ guardado, ✗ sin guardar.
+ * Lo que se pinta sobre el juego. Con la ficha de un Pokémon delante, un marco que sigue el contorno de la pantalla, esquinas incluidas,
+ * y una etiqueta: verde, ya guardado; rojo, sin guardar. Con el almacén delante, una marca sobre cada Pokémon: ✓ guardado, ✗ sin guardar.
  * Ocupa la pantalla entera y deja pasar los toques al juego; Android solo lo permite si la ventana es algo translúcida.
  * El escáner ve lo que aquí se pinta: por eso el marco va pegado al borde y la etiqueta arriba a la izquierda, donde [Reader] no mira.
  */
@@ -256,7 +256,20 @@ private class Frame(c: Context, private val w: Int, private val h: Int) : View(c
         textSize = 14 * d
     }
     private val glyph = Path()
+    private val ring = Path()
+    private val radii = FloatArray(8)
     private val box = RectF()
+
+    // El radio de cada esquina de la pantalla (arriba a la izquierda, arriba a la derecha, abajo a la derecha, abajo a la izquierda), para que el marco la siga.
+    // Android lo dice desde su versión 12. Si no lo dice, uno corriente: en una pantalla de esquinas rectas solo queda el marco algo redondeado.
+    private val corner = FloatArray(4).also { r ->
+        val screen = c.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        for (i in 0..3) {
+            // 0 a 3: las posiciones de RoundedCorner, en ese orden. Si el móvil falla al preguntárselo, como si no lo dijera.
+            val told = if (Build.VERSION.SDK_INT >= 31) runCatching { screen?.getRoundedCorner(i)?.radius }.getOrNull() ?: 0 else 0
+            r[i] = (if (told > 0) told.toFloat() else w * .07f).coerceAtMost(w * .12f)
+        }
+    }
     private val at = IntArray(2)
     private var state = 0
     private var marks = emptyList<Mark>()
@@ -297,11 +310,25 @@ private class Frame(c: Context, private val w: Int, private val h: Int) : View(c
         c.drawPath(glyph, paint)
     }
 
+    /** Una raya de ancho `s` pegada por dentro al contorno de la pantalla, doblando con cada esquina. */
+    private fun edge(c: Canvas, s: Float) {
+        for (i in 0..3) {
+            val r = maxOf(0f, corner[i] - s / 2)
+            radii[2 * i] = r
+            radii[2 * i + 1] = r
+        }
+        ring.rewind()
+        ring.addRoundRect(s / 2, s / 2, w - s / 2, h - s / 2, radii, Path.Direction.CW)
+        paint.strokeWidth = s
+        c.drawPath(ring, paint)
+    }
+
     override fun onDraw(c: Canvas) {
         getLocationOnScreen(at)
         c.translate(-at[0].toFloat(), -at[1].toFloat()) // se pinta en píxeles de pantalla, esté donde esté la ventana
         if (marks.isNotEmpty()) return marks.forEach { disc(c, it.x.toFloat(), it.y.toFloat(), 11 * d, it.saved) }
-        val top = (rootWindowInsets?.displayCutout?.safeInsetTop ?: 0) + 6 * d // bajo la cámara, si el móvil la tiene arriba
+        // Bajo la cámara, si el móvil la tiene arriba, y lo bastante abajo para que la esquina redondeada no corte la etiqueta.
+        val top = maxOf((rootWindowInsets?.displayCutout?.safeInsetTop ?: 0).toFloat(), corner[0] / 2) + 6 * d
         if (state == 0) { // sin ficha delante: un punto, para que se sepa que el escáner sigue mirando
             paint.style = Paint.Style.FILL
             paint.color = DARK
@@ -311,16 +338,14 @@ private class Frame(c: Context, private val w: Int, private val h: Int) : View(c
             return
         }
         val saved = state == 2
-        // El marco: una raya de color pegada al borde y un halo más ancho; la mitad de cada trazo cae fuera de la pantalla.
+        // El marco: una raya de color pegada al borde y un halo más ancho, los dos por dentro de la pantalla y siguiendo sus esquinas.
         // Va en proporción al ancho y no pasa del 2,4 %: el lector mide el fondo de la ficha a partir del 3 %.
         paint.style = Paint.Style.STROKE
         paint.color = if (saved) OK else NO
         paint.alpha = 90
-        paint.strokeWidth = w * 48 / 1000f
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        edge(c, w * 24 / 1000f)
         paint.alpha = 255
-        paint.strokeWidth = w * 24 / 1000f
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        edge(c, w * 14 / 1000f)
         // La etiqueta: el signo y la palabra.
         val label = if (saved) "Guardado" else "Sin guardar"
         // Estrecha, para no llegar a las cifras del PC, que el juego pone centradas a esa misma altura.
@@ -345,6 +370,8 @@ private class Frame(c: Context, private val w: Int, private val h: Int) : View(c
  * Mira la pantalla mientras estás en el juego. Con la ficha de un Pokémon delante, el marco dice si ya está guardado;
  * con la valoración abierta, la ficha que ve dos veces seguidas igual se guarda y el móvil vibra.
  * Con el almacén delante, pone una marca sobre cada Pokémon.
+ * Leer una pantalla tarda medio segundo o más. Para no ir con ese retraso, veinte veces por segundo se compara un resumen de la imagen
+ * con el de la anterior: en cuanto algo se mueve, las marcas o el marco se quitan, y se vuelven a poner cuando se ha leído lo nuevo.
  * Las imágenes se leen en el propio móvil y se descartan al momento; no se guardan ni salen de él.
  */
 class ScanService : Service() {
@@ -355,6 +382,7 @@ class ScanService : Service() {
     private val handler = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
     private val ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val back = Executor { handler.post(it) } // lo leído vuelve al hilo del escáner: todo lo de aquí abajo se toca solo desde él
     private var frame: Frame? = null
     private var seen: Scan? = null
     private var last: Seen? = null
@@ -364,6 +392,22 @@ class ScanService : Service() {
     private var shown = emptyList<Mark>()
     private var width = 0
     private var height = 0
+    private var latest: Bitmap? = null // la última imagen llegada
+    private var spare: Bitmap? = null // otra del mismo tamaño, libre: mientras se lee una, las que llegan van a la otra
+    private var unread = false // `latest` aún no se ha leído
+    private var busy = false // hay una lectura en marcha
+    private var turn = 0 // el número de esa lectura: una que vuelva con otro número llega tarde y no cuenta
+    private var drop = false // lo que se está leyendo ya no vale: la ficha ha cambiado mientras tanto
+    private var began = 0L
+    private var sig: IntArray? = null // la última imagen, resumida (ver Reader.sign)
+    private var readSig: IntArray? = null // el almacén, tal como se leyó por última vez
+    private var stirred = false // la pantalla se ha movido mientras se leía
+    private var moving = 0L // desde cuándo se mueve el almacén; 0, quieto
+    private var fooled = 0
+    private var gate = true // ¿es de fiar el resumen para saber si el almacén se mueve? (ver first)
+    private var name: IntArray? = null // el nombre de la ficha que hay delante, tal como se vio al leerla (ver Reader.trace)
+    private var misses = 0 // lecturas seguidas sin cabecera con el nombre aún en su sitio
+    private var doubt = false // una lectura ha dicho «sin guardar» de uno que constaba como guardado
 
     private val tick = object : Runnable {
         override fun run() {
@@ -372,7 +416,7 @@ class ScanService : Service() {
             } catch (e: Exception) {
                 Scans.fail(e.toString())
             }
-            if (projection != null) handler.postDelayed(this, 150)
+            if (projection != null) handler.postDelayed(this, 50)
         }
     }
 
@@ -418,63 +462,211 @@ class ScanService : Service() {
     }
 
     private fun step() {
+        val now = SystemClock.uptimeMillis()
+        if (busy && now - began > 20_000) { // una lectura atascada se da por perdida, y se pasa a la siguiente imagen
+            turn++
+            busy = false
+            drop = false
+        }
         val img = images?.acquireLatestImage()
-        if (img == null) {
-            seen?.let(::save) // sin imagen nueva la pantalla no ha cambiado: lo último leído sigue delante, quieto
-            still = true
-            mark()
+        if (img == null) { // nada nuevo desde el último vistazo: la pantalla está quieta
+            if (busy) return
+            if (unread) return read(true)
+            val added = seen?.let(::save) == true // lo último leído sigue delante, quieto
+            if (added || !still) {
+                still = true
+                mark()
+            }
             return
         }
-        val w = img.width
-        val h = img.height
         val bmp = try {
             val plane = img.planes[0]
-            Bitmap.createBitmap(plane.rowStride / plane.pixelStride, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(plane.buffer) }
+            val wide = plane.rowStride / plane.pixelStride
+            val to = latest?.takeIf { it.width == wide && it.height == img.height }
+                ?: Bitmap.createBitmap(wide, img.height, Bitmap.Config.ARGB_8888).also {
+                    latest?.recycle()
+                    latest = it
+                }
+            to.copyPixelsFromBuffer(plane.buffer)
+            to
         } finally {
             img.close()
         }
-        try {
-            val text = Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS) // con tope: si se atasca, se pasa a la siguiente imagen
-            val found = lines(text)
-            val grid = Reader.grid(w, h, words(text)) { x, y -> bmp.getPixel(x, y) }
-            if (grid.isNotEmpty()) { // el almacén: aquí no hay ficha que leer, solo casillas que marcar
-                Scans.frame("almacén", found, w, h)
-                still = grid.size == tiles.size && grid.indices.all { grid[it].cp == tiles[it].cp && abs(grid[it].y - tiles[it].y) < h / 100 }
-                tiles = grid
-                listed = grid
-                seen = null
-                last = null
-                mark()
+        unread = true
+        val s = Reader.sign(width, height) { x, y -> bmp.getPixel(x, y) }
+        val xs = tiles.map { it.x }
+        val moved = sig?.let { Reader.moved(it, s, width, xs) } ?: false
+        sig = s
+        if (busy && moved) stirred = true
+        if (tiles.isNotEmpty() && gate) { // el almacén
+            if (readSig?.let { Reader.moved(it, s, width, xs) } == false) {
+                // La misma pantalla que ya se leyó: lo único nuevo son las marcas recién pintadas. No hace falta leerla otra vez.
+                if (busy) return
+                unread = false
+                moving = 0
+                if (!still) {
+                    still = true
+                    mark()
+                }
                 return
             }
-            tiles = emptyList()
-            val band = whiteText(bmp, w, h)
-            val top = try {
-                lines(Tasks.await(ocr.process(InputImage.fromBitmap(band, 0)), 20, TimeUnit.SECONDS))
-            } finally {
-                band.recycle()
+            if (still) { // ya no es la pantalla que se leyó: fuera las marcas, sin esperar; sus Pokémon ya no están donde estaban
+                still = false
+                mark()
             }
-            // La parte alta, donde se cuentan los destellos píxel a píxel, se lee de una vez: preguntar a la imagen por cada uno es lento.
-            val rows = h * 32 / 100
-            val head = IntArray(w * rows)
-            bmp.getPixels(head, 0, w, 0, 0, w, rows)
-            val read = Reader.read(w, h, found, top) { x, y -> if (y < rows) head[y * w + x] else bmp.getPixel(x, y) }
-            Scans.frame(read.why, found + top, w, h)
-            if (read.scan != null && read.more != null) Scans.note(read.scan, read.more, Scans.listed(listed, read.seen!!))
-            // Dos lecturas seguidas iguales: la ficha ya está quieta (al pasar de un Pokémon a otro las barras se animan).
-            if (read.scan != null && read.scan == seen) save(read.scan)
-            seen = read.scan
-            last = read.seen
-            mark()
-        } finally {
-            bmp.recycle()
+            if (moved) {
+                if (moving == 0L) moving = now
+                if (now - moving < 350) return // se espera a que pare. Si no para, se lee igual: puede que ya sea otra pantalla
+            }
+        } else if (tiles.isEmpty()) { // la ficha, o cualquier otra pantalla
+            val at = last?.at
+            val was = name
+            if (at != null && was != null && Reader.changed(was, Reader.trace(at, width, height) { x, y -> bmp.getPixel(x, y) })) {
+                // El nombre ya no está donde estaba: se ha pasado a otro Pokémon o a otra pantalla. Fuera el marco, sin esperar a leerla.
+                forget()
+                seen = null
+                if (busy) drop = true // lo que se esté leyendo es de antes
+                mark()
+            }
+        }
+        read(!moved)
+    }
+
+    /** Lee la última imagen llegada. `quiet`: la pantalla estaba quieta al cogerla. Tarda: el resultado vuelve por [back] a este mismo hilo. */
+    private fun read(quiet: Boolean) {
+        if (busy) return // de una en una: la imagen queda pendiente y se lee cuando acabe la que está en marcha
+        val bmp = latest ?: return
+        latest = spare // las imágenes que lleguen mientras tanto van a otra
+        spare = null
+        unread = false
+        busy = true
+        drop = false
+        stirred = false
+        moving = 0
+        began = SystemClock.uptimeMillis()
+        val id = ++turn
+        val s = sig
+        ocr.process(InputImage.fromBitmap(bmp, 0)).addOnCompleteListener(back) { task ->
+            if (id != turn) return@addOnCompleteListener bmp.recycle() // llega tarde: ya se había dado por perdida
+            var more = false // ¿sigue en una segunda lectura?
+            try {
+                if (!drop) {
+                    if (task.isSuccessful) more = first(bmp, id, quiet, s, task.result) else Scans.fail("${task.exception}")
+                }
+            } catch (e: Exception) {
+                Scans.fail(e.toString())
+            }
+            if (!more) done(bmp)
         }
     }
 
-    private fun save(scan: Scan) {
-        if (!Scans.add(scan)) return
+    /** Con el texto de la pantalla entera. Si es el almacén, se marcan sus casillas; si no, se relee la franja de arriba y se sigue en [second]. */
+    private fun first(bmp: Bitmap, id: Int, quiet: Boolean, s: IntArray?, text: Text): Boolean {
+        val w = width
+        val h = height
+        val found = lines(text)
+        val grid = Reader.grid(w, h, words(text)) { x, y -> bmp.getPixel(x, y) }
+        if (grid.isNotEmpty()) { // el almacén: aquí no hay ficha que leer, solo casillas que marcar
+            Scans.frame("almacén", found, w, h)
+            // ¿Se movía la pantalla al cogerla, o se ha movido mientras se leía? Entonces las casillas ya no están donde se han leído.
+            val gone = !quiet || stirred || (unread && s != null && sig?.let { Reader.moved(s, it, w, grid.map { t -> t.x }) } == true)
+            // Si el resumen dice que se mueve y las lecturas salen clavadas una tras otra, en esta pantalla no es de fiar:
+            // se vuelve a lo de antes, dar por quieto lo que se lee igual dos veces seguidas.
+            val exact = grid.size == tiles.size && grid.indices.all { grid[it].cp == tiles[it].cp && abs(grid[it].y - tiles[it].y) <= 2 }
+            fooled = if (gone && exact) fooled + 1 else 0
+            if (fooled >= 3) gate = false
+            still = if (gate) !gone else grid.size == tiles.size && grid.indices.all { grid[it].cp == tiles[it].cp && abs(grid[it].y - tiles[it].y) < h / 100 }
+            tiles = grid
+            listed = grid
+            readSig = s
+            seen = null
+            forget()
+            mark()
+            return false
+        }
+        tiles = emptyList()
+        readSig = null
+        val band = whiteText(bmp, w, h)
+        ocr.process(InputImage.fromBitmap(band, 0)).addOnCompleteListener(back) { task ->
+            band.recycle()
+            if (id != turn) return@addOnCompleteListener bmp.recycle()
+            try {
+                if (!drop) second(bmp, found, if (task.isSuccessful) lines(task.result) else emptyList())
+            } catch (e: Exception) {
+                Scans.fail(e.toString())
+            }
+            done(bmp)
+        }
+        return true
+    }
+
+    /** Con la franja de arriba releída: lo que se saca de la ficha. */
+    private fun second(bmp: Bitmap, found: List<Line>, top: List<Line>) {
+        val w = width
+        val h = height
+        // La parte alta, donde se cuentan los destellos píxel a píxel, se lee de una vez: preguntar a la imagen por cada uno es lento.
+        val rows = h * 32 / 100
+        val head = IntArray(w * rows)
+        bmp.getPixels(head, 0, w, 0, 0, w, rows)
+        val read = Reader.read(w, h, found, top) { x, y -> if (y < rows) head[y * w + x] else bmp.getPixel(x, y) }
+        Scans.frame(read.why, found + top, w, h)
+        if (read.scan != null && read.more != null) Scans.note(read.scan, read.more, Scans.listed(listed, read.seen!!))
+        // Dos lecturas seguidas iguales: la ficha ya está quieta (al pasar de un Pokémon a otro las barras se animan).
+        if (read.scan != null && read.scan == seen) save(read.scan)
+        seen = read.scan
+        settle(read.seen, bmp)
+        mark()
+    }
+
+    /**
+     * Qué Pokémon se da por delante tras una lectura, para que el marco no baile. Mientras su nombre siga donde estaba,
+     * una lectura sin cabecera (el Pokémon se mueve y a ratos tapa el PC) no quita el marco hasta la quinta seguida,
+     * y pasar de guardado a sin guardar (una cifra mal leída) pide verlo dos veces seguidas. Lo demás se aplica en el acto.
+     */
+    private fun settle(now: Seen?, bmp: Bitmap) {
+        val old = last
+        val at = old?.at
+        val was = name
+        val here = at != null && was != null && !Reader.changed(was, Reader.trace(at, width, height) { x, y -> bmp.getPixel(x, y) })
+        if (now == null) {
+            if (here && ++misses <= 4) return
+            return forget()
+        }
+        misses = 0
+        if (here && old != null && !doubt && Scans.knows(old) && !Scans.knows(now)) {
+            doubt = true
+            return
+        }
+        doubt = false
+        last = now
+        val spot = now.at
+        val mine = spot?.let { Reader.trace(it, width, height) { x, y -> bmp.getPixel(x, y) } }
+        name = mine
+        // ¿Y si la ficha ya se ha ido mientras se leía? Se mira en la última imagen llegada.
+        val fresh = latest
+        if (unread && fresh != null && spot != null && mine != null && Reader.changed(mine, Reader.trace(spot, width, height) { x, y -> fresh.getPixel(x, y) })) forget()
+    }
+
+    /** Ya no hay ficha delante que dar por buena. */
+    private fun forget() {
+        last = null
+        name = null
+        misses = 0
+        doubt = false
+    }
+
+    /** Acabada una lectura, su imagen queda libre para la siguiente. */
+    private fun done(bmp: Bitmap) {
+        busy = false
+        drop = false
+        if (spare == null) spare = bmp else bmp.recycle()
+    }
+
+    private fun save(scan: Scan): Boolean {
+        if (!Scans.add(scan)) return false
         getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
         getSystemService(NotificationManager::class.java).notify(1, note())
+        return true
     }
 
     /** Pinta lo que toca según lo último visto: el marco de la ficha o las marcas del almacén. */
@@ -506,6 +698,7 @@ class ScanService : Service() {
         handler.removeCallbacks(tick)
         // Se recoge en el hilo del escáner, cuando acabe con la imagen que tenga entre manos: cerrarle el lector a medias tumbaría la app.
         handler.post {
+            turn++ // lo que vuelva de una lectura a medias ya no cuenta
             display?.release()
             images?.close()
             p?.stop()
