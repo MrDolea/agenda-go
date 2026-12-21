@@ -1,4 +1,4 @@
-# Compila, prueba y publica la app Android (la web de Agenda GO con su escáner de pantalla) cada vez que cambia.
+# Compila y publica la app Android (la web de Agenda GO con su escáner de pantalla) cada vez que cambia.
 name: App Android
 on:
   push:
@@ -24,21 +24,6 @@ jobs:
           gradle-version: '8.11.1'
       - name: Pruebas del lector
         run: gradle -p android --no-daemon testDebugUnitTest
-      - name: Permitir el emulador
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Pruebas en un Android de verdad (emulador)
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6 # pantalla de móvil real (1080 × 2400): la prueba de captura dibuja la ficha a ese tamaño
-          disable-animations: true
-          # Tras las pruebas, pasen o no, deja a la vista si algo se ha cerrado a la fuerza en el emulador.
-          script: gradle -p android --no-daemon connectedDebugAndroidTest; r=$?; adb logcat -d -b crash | tail -n 80; adb logcat -d | grep -E "chromium.*(rash|erminat|killed)|lowmemorykiller|Killing [0-9]+:app.agendago|ANR in|agendago.*(died|crash)|agendago-prueba" | tail -n 40; exit $r
       - name: Compilar
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -58,3 +43,32 @@ jobs:
           gh release create "android-${{ github.run_number }}" agenda-go.apk --latest
           --title "Agenda GO para Android · versión ${{ github.run_number }}"
           --notes "Descarga agenda-go.apk en tu móvil Android y ábrelo para instalarlo. Si ya tenías una versión anterior y no te deja, desinstálala antes."
+  # Aparte, sin frenar la publicación: el recorrido entero en un emulador. Tarda, y el emulador de GitHub a veces se cae:
+  # con tope de tiempo, y sin quedarse esperando a un emulador que ya no está.
+  emulador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Permitir el emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pruebas en un Android de verdad (emulador)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6 # pantalla de móvil real (1080 × 2400): la prueba de captura dibuja la ficha a ese tamaño
+          disable-animations: true
+          # Tras las pruebas, pasen o no, deja a la vista si algo se ha cerrado a la fuerza en el emulador.
+          script: gradle -p android --no-daemon connectedDebugAndroidTest; r=$?; timeout 30 adb logcat -d -b crash | tail -n 80; timeout 30 adb logcat -d | grep -E "chromium.*(rash|erminat|killed)|lowmemorykiller|Killing [0-9]+:app.agendago|ANR in|agendago.*(died|crash)|agendago-prueba" | tail -n 40; exit $r
