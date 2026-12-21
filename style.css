@@ -223,6 +223,11 @@ html.dt #view { transform: scale(.965); opacity: .45; }
 .acts { display: grid; gap: 8px; padding: 30px var(--pad) 0; }
 .how { margin: 14px var(--pad) 0; font-size: 13px; color: var(--mu); }
 .how summary { min-height: 44px; line-height: 44px; font-weight: 600; color: var(--tx); cursor: pointer; }
+.steps { display: grid; gap: 16px; margin: 20px var(--pad) 6px; padding: 0; list-style: none; counter-reset: st; }
+.steps li { display: grid; grid-template-columns: 32px 1fr; column-gap: 12px; align-items: center; counter-increment: st; }
+.steps li::before { content: counter(st); grid-row: 1 / 3; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--s2); font-weight: 800; font-variant-numeric: tabular-nums; }
+.steps b { font-size: 15px; line-height: 1.25; }
+.steps span { grid-column: 2; font-size: 13px; color: var(--mu); }
 .how ol { display: grid; gap: 6px; padding: 0 0 8px 20px; line-height: 1.45; }
 
 /* ---------- Fichas ---------- */

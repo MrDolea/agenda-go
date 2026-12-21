@@ -254,6 +254,17 @@ export function setMons(text, demo) {
   reset();
   return `Importados ${fmtN(mons.length)} Pokémon${skipped.length ? `; ${skipped.length} filas sin reconocer` : ''}.`;
 }
+// Lo leído por la app Android se suma a la colección; si la que hay es la de ejemplo, la sustituye.
+export function addScans(scans) {
+  const r = C.mergeScans(S.meta.demo ? [] : S.mons, scans);
+  if (!r.added && !r.updated) return r;
+  if (!store.set('ago.mons', r.mons)) throw new Error('No hay espacio en el dispositivo para guardar la colección.');
+  S.mons = r.mons;
+  S.meta = { ...S.meta, date: Date.now(), demo: false };
+  store.set('ago.meta', S.meta);
+  reset();
+  return r;
+}
 export function wipe() {
   store.del('ago.mons');
   store.del('ago.meta');

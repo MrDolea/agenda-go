@@ -1,5 +1,5 @@
 // Pantallas de Agenda GO: cuatro pestañas y las fichas que se abren sobre ellas. Datos y estado en core.js.
-import { C, S, esc, fmtN, fmtK, store, TYPE_ES, TYPE_COLOR, typeIcon, spriteUrl, CATS, WHAT, TIPS, bonusParts, faces, title, kind, tierTag, bossKey, range, startText, span, isLive, isOpen, progress, weight, featured, longDay, dayKey, refresh, analysis, monIndex, setMons, wipe, dropUnknown, pct, bossInfo, typeInfo, verdict } from './core.js';
+import { C, S, esc, fmtN, fmtK, store, TYPE_ES, TYPE_COLOR, typeIcon, spriteUrl, CATS, WHAT, TIPS, bonusParts, faces, title, kind, tierTag, bossKey, range, startText, span, isLive, isOpen, progress, weight, featured, longDay, dayKey, refresh, analysis, monIndex, setMons, addScans, wipe, dropUnknown, pct, bossInfo, typeInfo, verdict } from './core.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -16,6 +16,7 @@ const PATHS = {
   back: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   install: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
@@ -75,7 +76,7 @@ function card(e, now) {
 // ---------- Instalar ----------
 let installEvt = null; // la invitación a instalar que guarda el navegador (Chrome y parecidos)
 addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installEvt = ev; });
-const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || !!window.Android;
 const installRow = () => (installed() ? '' : `<button class="promo" type="button" data-install><b>Instala la app</b><span>Ábrela desde tu pantalla de inicio, también sin conexión.</span>${ico('install')}</button>`);
 
 // ---------- Hoy ----------
@@ -175,6 +176,37 @@ const how = `<details class="how"><summary>Cómo sacar el archivo de Poke Genie<
   <li>Guarda el archivo en el móvil y elígelo aquí.</li></ol></details>`;
 const credits = '<p class="foot">Eventos y jefes: LeekDuck (ScrapedDuck). Meta PvP: PvPoke. Datos del juego: PokeMiners.<br>App de fan, sin relación con Niantic ni The Pokémon Company.</p>';
 
+// ---------- Escáner (solo dentro de la app Android, que expone window.Android) ----------
+const fileBtn = (text, cls = '') => `<label class="btn${cls}">${ico('upload')}${text}<input type="file" accept=".csv,text/csv,text/plain"></label>`;
+const scanBtn = (text) => `<button class="btn p" type="button" data-scan>${ico('scan')}${text}</button>`;
+let scanLast = null; // lo último que devolvió el escáner, para explicar por qué no ha leído nada
+function scanPage(what) {
+  if (!window.Android) return null;
+  const go = (text) => `<button class="btn p wide" type="button" data-scan-go>${text}</button>`;
+  if (what === 'fallo' && scanLast)
+    return `<header class="dh"><h1>No he leído ninguno</h1></header>
+      <p class="what">${scanLast.unknown.length ? `He visto ${scanLast.unknown.length}, pero sus datos no cuadraban. Si llevan mote, quítaselo o no los reconoceré.` : 'La valoración tiene que estar abierta, con las tres barras a la vista.'}</p>
+      ${go('Volver a intentarlo')}<button class="btn wide" type="button" data-diag>Enviar diagnóstico</button>`;
+  return `<header class="dh"><h1>Escanear</h1></header>
+    <ol class="steps"><li><b>Acepta la captura</b><span>Android lo pide cada vez.</span></li>
+    <li><b>Abre un Pokémon y elige Valorar</b><span>Está en el menú de su ficha.</span></li>
+    <li><b>Pasa de uno a otro</b><span>Cada vibración es uno leído.</span></li>
+    <li><b>Vuelve a Agenda GO</b><span>Tu colección se actualiza sola.</span></li></ol>${go('Empezar')}`;
+}
+function onScans() {
+  const r = JSON.parse(window.Android.takeScans());
+  if (!r.frames) return; // no llegó a capturar nada: se canceló el permiso
+  let m;
+  try { m = addScans(r.scans); } catch (err) { return toast(err.message, true); }
+  const read = m.added + m.updated + m.same;
+  scanLast = { ...r, unknown: m.unknown };
+  if (!read) return location.hash === '#x/fallo' ? route() : (location.hash = '#x/fallo');
+  render();
+  location.hash = '#coleccion';
+  const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  toast(`${pl(read, 'leído', 'leídos')}: ${pl(m.added, 'nuevo', 'nuevos')}, ${pl(m.updated, 'actualizado', 'actualizados')}${m.unknown.length ? ` · ${m.unknown.length} sin reconocer` : ''}.`);
+}
+
 function allGrid() {
   const q = C.norm(ui.q);
   const rows = S.mons.map((m) => ({ m, sp: C.species(m.sp) })).filter((x) => !q || C.norm(x.sp.n).includes(q) || C.norm(x.sp.en).includes(q));
@@ -186,7 +218,7 @@ function allGrid() {
 function coleccion() {
   if (!S.mons.length)
     return `<div class="onb"><div class="fan" aria-hidden="true">${['kyogre', 'rayquaza', 'mewtwo'].map((id) => C.species(id)).filter(Boolean).map((sp) => `<span class="tile" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp)}</span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
-      <label class="btn p">${ico('upload')}Importar de Poke Genie<input type="file" accept=".csv,text/csv,text/plain"></label>
+      ${window.Android ? scanBtn('Escanear mis Pokémon') : ''}${fileBtn('Importar de Poke Genie', window.Android ? '' : ' p')}
       <button class="btn" type="button" data-demo>Probar con un ejemplo</button>${how}</div>${credits}`;
   const a = analysis();
   ui.type ||= a.power.find((x) => x.k.type)?.k.type || 'dragon';
@@ -198,7 +230,7 @@ function coleccion() {
   const shown = ui.lim || 12;
   const segTiles = seg.slice(0, shown).map((x) => monTile(x.m, { sp: x.sp, ...segTile(x) }));
   let h = `<div class="bar"><h1>Colección</h1><span class="count">${fmtN(S.mons.length)}</span></div>
-    <div class="fresh"><span>${S.meta.demo ? 'Colección de ejemplo' : S.meta.date ? `Importada ${age < 60000 ? 'ahora' : `hace ${span(age)}`}` : 'Tu colección'}</span><label class="btn">${ico('upload')}${S.meta.demo ? 'Importar la mía' : 'Actualizar'}<input type="file" accept=".csv,text/csv,text/plain"></label></div>
+    <div class="fresh"><span>${S.meta.demo ? 'Colección de ejemplo' : S.meta.date ? `Actualizada ${age < 60000 ? 'ahora' : `hace ${span(age)}`}` : 'Tu colección'}</span>${window.Android ? scanBtn('Escanear') : fileBtn(S.meta.demo ? 'Importar la mía' : 'Actualizar')}</div>
     <div class="seg" role="tablist">${SEG.map(([id, n]) => `<button type="button" role="tab" data-seg="${id}" aria-selected="${id === ui.seg}"><b>${a[id].length}</b><span>${n}</span></button>`).join('')}</div>
     <p class="hint">${hint}</p>
     ${ui.lim ? `<div class="grid">${segTiles.join('')}</div>` : rail(segTiles)}
@@ -211,7 +243,7 @@ function coleccion() {
   }
   h += sec('Todos', `<div class="tools"><label class="field">${ico('search')}<input id="cq" type="search" placeholder="Buscar en tu colección" autocomplete="off" value="${esc(ui.q)}" aria-label="Buscar en tu colección"></label>
     <select id="sort" aria-label="Ordenar">${[['cp', 'PC'], ['iv', 'IV'], ['name', 'Nombre']].map(([v, n]) => `<option value="${v}"${v === ui.sort ? ' selected' : ''}>${n}</option>`).join('')}</select></div><div id="all">${allGrid()}</div>`);
-  return `${h}<div class="acts"><button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
+  return `${h}<div class="acts">${window.Android ? fileBtn('Importar de Poke Genie') : ''}<button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
 }
 
 // ---------- Fichas ----------
@@ -438,7 +470,7 @@ function hideDetail() {
 }
 function route() {
   const [head, a, b] = decodeURIComponent(location.hash.slice(1)).split('/');
-  const page = { e: eventPage, j: bossPage, p: (i) => monPage(+i), s: speciesPage }[head];
+  const page = { e: eventPage, j: bossPage, p: (i) => monPage(+i), s: speciesPage, x: scanPage }[head];
   if (page) {
     const html = page(a, b);
     if (html) return showDetail(html);
@@ -502,6 +534,9 @@ function onClick(ev) {
   else if ((el = hit('[data-seg]'))) { ui.seg = el.dataset.seg; ui.lim = 0; render(); }
   else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; const x = $('.tp', view).scrollLeft; render(); $('.tp', view).scrollLeft = x; }
   else if ((el = hit('[data-more]'))) { ui[el.dataset.more] += 60; if (el.dataset.more === 'limAll') $('#all').innerHTML = allGrid(); else render(); }
+  else if (hit('[data-scan]')) location.hash = '#x';
+  else if (hit('[data-scan-go]')) window.Android.startScan();
+  else if (hit('[data-diag]')) window.Android.share(JSON.stringify(scanLast));
   else if (hit('[data-install]')) {
     if (installEvt) { installEvt.prompt(); installEvt = null; }
     else toast(/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'En Safari: toca Compartir y luego «Añadir a pantalla de inicio».' : 'Abre el menú del navegador y elige «Instalar aplicación» o «Añadir a pantalla de inicio».');
@@ -556,6 +591,7 @@ async function boot() {
     else if (now - asked > 30 * 60e3) { asked = now; refresh(repaint); }
   };
   document.addEventListener('visibilitychange', () => again(true));
+  addEventListener('scans', onScans); // la app Android avisa al volver del juego
   addEventListener('appinstalled', () => { installEvt = null; if (tab === 'hoy' && detail.hidden) render(); });
   navigator.serviceWorker?.register('sw.js').catch(() => {}); // sin él la app funciona igual, solo que no abre sin conexión
   setInterval(() => { again(); if (detail.hidden && scrollY < 40 && tab === 'hoy' && S.events.length && !$$('.rail', view).some((r) => r.scrollLeft > 0)) render(); }, 60000);

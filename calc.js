@@ -423,6 +423,43 @@ export function importMons(text) {
   return { mons, skipped, hasShiny: col.shiny >= 0 };
 }
 
+// ---------- Lectura de pantalla ----------
+// Lo que la app Android lee de la ficha del juego (nombre, PC, PS y las tres barras de la valoración) convertido en un Pokémon.
+// El nombre no dice la forma (Alola, Galar…): vale la primera de ese número cuyo PC y PS cuadran con lo leído a algún nivel.
+// Si no cuadra ninguna, la lectura estaba mal (o el nombre es un mote) y se descarta en vez de guardar un dato falso.
+export function fromScan({ name, cp, hp, a, d, s, lucky }) {
+  const named = findSpecies(name)[0];
+  if (!named) return null;
+  const forms = BYDEX[named.dex].filter((x) => !x.mg).sort((x, y) => (y === named) - (x === named));
+  for (const sp of forms)
+    for (let lvl = 1; lvl <= 51; lvl += 0.5)
+      if (calcCP(sp, a, d, s, lvl) === cp && (!hp || Math.max(10, Math.floor((sp.s + s) * cpmAt(lvl))) === hp))
+        return { sp: sp.id, cp, lvl, a, d, s, lu: lucky ? 1 : undefined };
+  return null;
+}
+
+// Une lo leído con la colección. Mismo Pokémon = mismos IV dentro de su línea evolutiva: así se reconoce al que has subido o evolucionado.
+// shortcut: dos Pokémon de la misma línea con IV idénticos se toman por uno solo. Distinguirlos pediría otro dato (fecha de captura) si llega a molestar.
+export function mergeScans(mons, scans) {
+  const out = [...mons];
+  const res = { mons: out, added: 0, updated: 0, same: 0, unknown: [] };
+  for (const raw of scans) {
+    const m = fromScan(raw);
+    if (!m) { res.unknown.push(raw.name); continue; }
+    const line = sameLine(BY[m.sp]);
+    const i = out.findIndex((x) => x.a === m.a && x.d === m.d && x.s === m.s && line.has(x.sp));
+    const old = out[i];
+    if (!old) { out.push(m); res.added++; }
+    else if (old.sp === m.sp && old.cp === m.cp) res.same++;
+    else {
+      // Al evolucionar cambian los ataques y no sabemos cuáles le han tocado.
+      out[i] = { ...old, ...(old.sp === m.sp ? {} : { f: undefined, c1: undefined, c2: undefined }), sp: m.sp, cp: m.cp, lvl: m.lvl, lu: m.lu || old.lu };
+      res.updated++;
+    }
+  }
+  return res;
+}
+
 // ---------- Gestión de cuenta ----------
 const CLASS = { l: 'legendario', y: 'singular', u: 'ultraente' };
 const ivPct = (m) => Math.round(((m.a + m.d + m.s) / 45) * 100);

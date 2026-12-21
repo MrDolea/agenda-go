@@ -95,6 +95,40 @@ if (process.argv.includes('-v')) {
   console.log('Subir:', an.power.map((x) => `${x.sp.n} ${x.goal} →${x.target} ${x.dust}`).join(', '));
   console.log('Evolucionar:', an.evolve.map((x) => `${x.sp.n}→${x.to.n} (${x.candy})`).join(', '));
 }
+// Lectura de pantalla: lo que ve la app Android se convierte en un Pokémon solo si PC y PS cuadran.
+{
+  const hpOf = (s, m) => Math.max(10, Math.floor((s.s + m.s) * C.cpmAt(m.lvl)));
+  const raw = (name, s, m) => ({ name, cp: C.calcCP(s, m.a, m.d, m.s, m.lvl), hp: hpOf(s, m), a: m.a, d: m.d, s: m.s });
+  const tk = { a: 15, d: 15, s: 14, lvl: 28 };
+  assert.deepEqual(C.fromScan({ name: 'Treecko', cp: 839, hp: 94, ...tk }), { sp: 'treecko', cp: 839, lvl: 28, a: 15, d: 15, s: 14, lu: undefined });
+  assert.equal(C.fromScan({ name: 'Treecko /', cp: 839, hp: 94, a: 15, d: 15, s: 14, lucky: true }).lu, 1, 'ruido del lápiz junto al nombre');
+  assert.equal(C.fromScan({ name: 'Treecko', cp: 839, hp: 0, ...tk }).lvl, 28, 'sin PS leídos basta el PC');
+  assert.equal(C.fromScan({ name: 'Treecko', cp: 840, hp: 94, ...tk }), null, 'un PC imposible se descarta');
+  assert.equal(C.fromScan({ name: 'Treecko', cp: 839, hp: 95, ...tk }), null, 'unos PS que no cuadran se descartan');
+  assert.equal(C.fromScan({ name: 'Treecko', cp: 839, hp: 94, a: 14, d: 15, s: 14 }), null, 'unas barras mal leídas se descartan');
+  assert.equal(C.fromScan({ name: 'Bichito', cp: 839, hp: 94, ...tk }), null, 'un mote no se reconoce');
+  // El juego llama «Sandshrew» también al de Alola: lo distinguen el PC y los PS.
+  const al = { a: 10, d: 11, s: 12, lvl: 20 };
+  assert.equal(C.fromScan(raw('Sandshrew', sp('sandshrew_alolan'), al)).sp, 'sandshrew_alolan');
+  assert.equal(C.fromScan(raw('Sandshrew', sp('sandshrew'), al)).sp, 'sandshrew');
+
+  const base = [{ sp: 'treecko', cp: 839, lvl: 28, ...tk, f: 'x', fav: 1 }];
+  const up = { ...tk, lvl: 30 };
+  const r = C.mergeScans(base, [
+    { name: 'Treecko', cp: 839, hp: 94, ...tk }, // sigue igual
+    raw('Sandshrew', sp('sandshrew'), al), // nuevo
+    { name: 'Bichito', cp: 100, hp: 30, a: 1, d: 2, s: 3 }, // mote
+  ]);
+  assert.deepEqual([r.added, r.updated, r.same, r.unknown], [1, 0, 1, ['Bichito']]);
+  assert.equal(r.mons.length, 2);
+  assert.equal(base.length, 1, 'la colección original no se toca');
+  const powered = C.mergeScans(base, [raw('Treecko', sp('treecko'), up)]);
+  assert.deepEqual([powered.added, powered.updated], [0, 1]);
+  assert.deepEqual([powered.mons[0].lvl, powered.mons[0].f, powered.mons[0].fav], [30, 'x', 1], 'subido: conserva ataques y marcas');
+  const evolved = C.mergeScans(base, [raw('Grovyle', sp('grovyle'), up)]);
+  assert.deepEqual([evolved.added, evolved.updated, evolved.mons[0].sp, evolved.mons[0].f, evolved.mons[0].fav], [0, 1, 'grovyle', undefined, 1], 'evolucionado: mismo Pokémon, ataques sin saber');
+}
+
 // sw.js: la red va primero y la copia guardada solo sirve cuando no hay conexión.
 {
   const kept = new Map();
