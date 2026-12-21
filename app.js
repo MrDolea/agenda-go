@@ -201,7 +201,7 @@ function scanPage(what) {
     return `<header class="dh"><h1>Escanear</h1></header>
       <p class="what">Para ver el círculo sobre el juego, Android pide un permiso.</p>
       <ol class="steps"><li><b>Toca «Activar el círculo»</b><span>Se abre una lista de apps.</span></li>
-      <li><b>Entra en Agenda GO</b><span>Activa «${allow}» y vuelve aquí.</span></li>
+      <li><b>Busca Agenda GO, no Pokémon GO</b><span>El permiso es para esta app. Activa «${allow}» y vuelve aquí.</span></li>
       <li><b>¿Sale en gris o avisa «${restricted}»?</b><span><button class="lnk" type="button" data-overlay="app">Abre la ficha de la app</button>, toca los tres puntos de arriba y elige «${unlock}». Después repite el paso 2.</span></li></ol>
       <button class="btn p wide" type="button" data-overlay>Activar el círculo</button>${go('Escanear sin círculo', '')}${about}`;
   const start = !app
