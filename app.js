@@ -497,11 +497,14 @@ function wire(root) {
   fillScores();
 }
 let filling = false;
+let moved = 0; // última vez que se deslizó algo: mientras la pantalla se mueve no se calcula ningún equipo
+addEventListener('scroll', () => { moved = performance.now(); }, { capture: true, passive: true });
 // Un jefe por turno y solo cuando el móvil está libre, para no frenar la pantalla: lo fuerte que es tu equipo y, en las filas, sus caras.
 function fillScores() {
   if (filling) return;
   filling = true;
   idle(function step() {
+    if (performance.now() - moved < 160) return void setTimeout(() => idle(step), 160);
     const el = $('[data-boss][data-due]:not([data-ok])');
     if (!el) { filling = false; return; }
     el.dataset.ok = 1;
