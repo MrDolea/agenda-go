@@ -234,8 +234,8 @@ html.dt #view { transform: scale(.965); opacity: .45; }
 .mk .i { width: 16px; height: 16px; stroke-width: 3; }
 .on { display: flex; align-items: center; gap: 10px; margin: 22px var(--pad) -6px; font-weight: 700; font-size: 14px; }
 .on .mk { margin-left: 0; }
-.note .lnk { text-decoration: underline; text-underline-offset: 3px; color: var(--tx); }
-.btn.wide + .note { padding-top: 12px; }
+.note .lnk, .steps .lnk { text-decoration: underline; text-underline-offset: 3px; color: var(--tx); }
+.btn.wide + .note { padding-top: 16px; }
 .how ol { display: grid; gap: 6px; padding: 0 0 8px 20px; line-height: 1.45; }
 
 /* ---------- Fichas ---------- */

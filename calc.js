@@ -431,15 +431,28 @@ const hpOf = (sp, s, lvl) => Math.max(10, Math.floor((sp.s + s) * cpmAt(lvl)));
 // Lo que la app Android necesita para reconocer sobre el juego un Pokémon ya guardado: «PC|PS|nombre», uno por línea.
 export const knownLines = (mons) => mons.filter((m) => BY[m.sp]).map((m) => `${m.cp}|${hpOf(BY[m.sp], m.s, m.lvl)}|${BY[m.sp].n}`).join('\n');
 
+// ¿Están las cifras de `part` dentro de `whole`, en ese orden? Es lo que queda a la vista de un PC cuando el Pokémon tapa alguna cifra.
+const within = (part, whole) => {
+  let i = 0;
+  for (const c of whole) if (c === part[i]) i++;
+  return i === part.length;
+};
+
 export function fromScan({ name, cp, hp, a, d, s, lucky }) {
   const named = findSpecies(name)[0];
   if (!named) return null;
   const forms = BYDEX[named.dex].filter((x) => !x.mg).sort((x, y) => (y === named) - (x === named));
+  const hidden = new Map(); // con los PS leídos: los PC posibles que conservan las cifras del leído
   for (const sp of forms)
-    for (let lvl = 1; lvl <= 51; lvl += 0.5)
-      if (calcCP(sp, a, d, s, lvl) === cp && (!hp || hpOf(sp, s, lvl) === hp))
-        return { sp: sp.id, cp, lvl, a, d, s, lu: lucky ? 1 : undefined };
-  return null;
+    for (let lvl = 1; lvl <= 51; lvl += 0.5) {
+      if (hp && hpOf(sp, s, lvl) !== hp) continue;
+      const real = calcCP(sp, a, d, s, lvl);
+      const mon = { sp: sp.id, cp: real, lvl, a, d, s, lu: lucky ? 1 : undefined };
+      if (real === cp) return mon;
+      if (hp && `${real}`.length > `${cp}`.length && within(`${cp}`, `${real}`)) hidden.set(`${sp.id} ${real}`, mon);
+    }
+  // A un Pokémon grande su propio dibujo le tapa cifras del PC. Si con sus PS y su valoración solo cabe un PC que las contenga, es ese.
+  return hidden.size === 1 ? [...hidden.values()][0] : null;
 }
 
 // Une lo leído con la colección. Mismo Pokémon = mismos IV dentro de su línea evolutiva: así se reconoce al que has subido o evolucionado.

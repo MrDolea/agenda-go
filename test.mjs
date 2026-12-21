@@ -107,6 +107,13 @@ if (process.argv.includes('-v')) {
   assert.equal(C.fromScan({ name: 'Treecko', cp: 839, hp: 95, ...tk }), null, 'unos PS que no cuadran se descartan');
   assert.equal(C.fromScan({ name: 'Treecko', cp: 839, hp: 94, a: 14, d: 15, s: 14 }), null, 'unas barras mal leídas se descartan');
   assert.equal(C.fromScan({ name: 'Bichito', cp: 839, hp: 94, ...tk }), null, 'un mote no se reconoce');
+  // De una captura real: a Zacian (PC 5165, 168 PS, 11/11/15) su espada le tapa el 5 y en pantalla se lee «165».
+  const zc = { name: 'Zacian', hp: 168, a: 11, d: 11, s: 15 };
+  assert.deepEqual(C.fromScan({ ...zc, cp: 165 }), { sp: 'zacian_crowned_sword', cp: 5165, lvl: 44.5, a: 11, d: 11, s: 15, lu: undefined }, 'el PC tapado se completa con los PS y la valoración');
+  assert.equal(C.fromScan({ ...zc, cp: 5165 }).lvl, 44.5, 'y entero se lee igual');
+  assert.equal(C.fromScan({ ...zc, cp: 166 }), null, 'unas cifras que no caben en ningún PC posible se descartan');
+  assert.equal(C.fromScan({ ...zc, cp: 51 }), null, 'si las cifras caben en más de un PC posible, no se adivina');
+  assert.equal(C.knownLines([C.fromScan({ ...zc, cp: 165 })]), '5165|168|Zacian (Crowned Sword)');
   assert.equal(C.knownLines([C.fromScan({ name: 'Treecko', cp: 839, hp: 94, ...tk }), { sp: 'no_existe', cp: 1 }]), '839|94|Treecko', 'lo guardado, como lo verá el círculo sobre el juego');
   // El juego llama «Sandshrew» también al de Alola: lo distinguen el PC y los PS.
   const al = { a: 10, d: 11, s: 12, lvl: 20 };

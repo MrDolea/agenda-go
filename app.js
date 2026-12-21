@@ -191,14 +191,24 @@ function scanPage(what) {
       ${go('Volver a intentarlo')}<button class="btn wide" type="button" data-diag>Enviar diagnóstico</button>`;
   // El círculo depende de la app instalada y de un permiso de Android: la página dice en cuál de los tres casos estás.
   const app = window.Android.info ? JSON.parse(window.Android.info()) : null; // sin info(): una versión anterior al círculo
+  // Los ajustes de Android, con el nombre que tienen en el móvil: en inglés si el móvil está en inglés.
+  const [allow, restricted, unlock] = navigator.language.startsWith('es')
+    ? ['Permitir mostrar sobre otras apps', 'Ajuste restringido', 'Permitir ajustes restringidos']
+    : ['Allow display over other apps', 'Restricted setting', 'Allow restricted settings'];
+  const about = app ? `<p class="note">Agenda GO ${esc(app.version)} · Android ${esc(app.android)}</p>` : '';
+  // Falta el permiso: la página se dedica solo a conseguirlo. Es un ajuste especial de Android, que no sale entre los permisos normales de la app.
+  if (app && !app.overlay)
+    return `<header class="dh"><h1>Escanear</h1></header>
+      <p class="what">Para ver el círculo sobre el juego, Android pide un permiso.</p>
+      <ol class="steps"><li><b>Toca «Activar el círculo»</b><span>Se abre una lista de apps.</span></li>
+      <li><b>Entra en Agenda GO</b><span>Activa «${allow}» y vuelve aquí.</span></li>
+      <li><b>¿Sale en gris o avisa «${restricted}»?</b><span><button class="lnk" type="button" data-overlay="app">Abre la ficha de la app</button>, toca los tres puntos de arriba y elige «${unlock}». Después repite el paso 2.</span></li></ol>
+      <button class="btn p wide" type="button" data-overlay>Activar el círculo</button>${go('Escanear sin círculo', '')}${about}`;
   const start = !app
     ? `<p class="what">La app instalada es antigua. Con la nueva, el círculo se activa desde aquí.</p>
       <a class="btn p wide" href="${APK}">${ico('install')}Descargar la versión nueva</a>${go('Escanear sin círculo', '')}
       <p class="note">Antes de instalarla, desinstala la que tienes.</p>`
-    : !app.overlay
-      ? `<button class="btn p wide" type="button" data-overlay>Activar el círculo</button>${go('Escanear sin círculo', '')}
-      <p class="note">En la lista, entra en Agenda GO y actívalo. Si sale en gris, <button class="lnk" type="button" data-overlay="app">abre la ficha de la app</button>, toca los tres puntos de arriba y elige «Permitir ajustes restringidos».</p>`
-      : `<p class="on"><i class="mk ok">${ico('keep')}</i>Círculo activado</p>${go('Empezar')}`;
+    : `<p class="on"><i class="mk ok">${ico('keep')}</i>Círculo activado</p>${go('Empezar')}${about}`;
   return `<header class="dh"><h1>Escanear</h1></header>
     <p class="what">Un círculo sobre el juego te dice si cada Pokémon ya está guardado.</p>
     <ol class="steps"><li><b>Acepta la captura</b><span>Android lo pide cada vez.</span></li>
