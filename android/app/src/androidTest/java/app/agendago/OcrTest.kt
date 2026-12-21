@@ -1,12 +1,17 @@
 package app.agendago
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -15,34 +20,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** En un Android de verdad (el emulador de GitHub): el reconocimiento de texto real sobre una ficha dibujada, y que la app arranca. */
+/** En un Android de verdad (el emulador de GitHub): reconocimiento de texto real, captura de pantalla real y arranque de la app. */
 @RunWith(AndroidJUnit4::class)
 class OcrTest {
-    @Test fun leeUnaFichaDibujada() {
-        val w = 1080
-        val h = 2400
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
+    /** Una ficha como la del juego con la valoración abierta (Treecko, PC 839, 94 PS, barras 15/7/0), dibujada a escala del ancho. */
+    private fun page(c: Canvas, w: Int) {
+        val k = w / 1080f
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
         fun text(s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.CENTER) {
             p.color = color
-            p.textSize = size
+            p.textSize = size * k
             p.textAlign = align
-            c.drawText(s, x, y, p)
+            c.drawText(s, x * k, y * k, p)
         }
         fun rect(l: Int, t: Int, r: Int, b: Int, color: Int) {
             p.color = color
-            c.drawRect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat(), p)
+            c.drawRect(l * k, t * k, r * k, b * k, p)
         }
         c.drawColor(0xFF4F8FC0.toInt())
-        text("PC 839", w / 2f, 260f, 120f, 0xFFFFFFFF.toInt())
-        rect(0, 1000, w, h, 0xFFFFFFFF.toInt())
-        text("Treecko", w / 2f, 1130f, 84f, 0xFF44696C.toInt())
+        text("PC 839", 540f, 260f, 120f, 0xFFFFFFFF.toInt())
+        rect(0, 1000, 1080, 4000, 0xFFFFFFFF.toInt())
+        text("Treecko", 540f, 1130f, 84f, 0xFF44696C.toInt())
         rect(240, 1180, 840, 1196, 0xFF6DEDB1.toInt())
-        text("94 / 94 PS", w / 2f, 1260f, 44f, 0xFF7A8A8C.toInt())
+        text("94 / 94 PS", 540f, 1260f, 44f, 0xFF7A8A8C.toInt())
         // La valoración: cada etiqueta y, debajo, su barra de tres tramos.
-        listOf("Ataque" to 15, "Defensa" to 7, "PS" to 0).forEachIndexed { k, (label, iv) ->
-            val y = 1700 + k * 130
+        listOf("Ataque" to 15, "Defensa" to 7, "PS" to 0).forEachIndexed { row, (label, iv) ->
+            val y = 1700 + row * 130
             text(label, 140f, y.toFloat(), 40f, 0xFF44696C.toInt(), Paint.Align.LEFT)
             var drawn = 0
             for (x in 140 until 560) {
@@ -51,9 +54,44 @@ class OcrTest {
                 drawn++
             }
         }
+    }
+
+    private val treecko = Scan("Treecko", 839, 94, 15, 7, 0, false)
+
+    @Test fun leeUnaFichaDibujada() {
+        val bmp = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        page(Canvas(bmp), 1080)
         val found = lines(Tasks.await(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmp, 0))))
-        val read = Reader.read(w, h, found) { x, y -> bmp.getPixel(x, y) }
-        assertEquals("${read.why} $found", Scan("Treecko", 839, 94, 15, 7, 0, false), read.scan)
+        val read = Reader.read(1080, 2400, found) { x, y -> bmp.getPixel(x, y) }
+        assertEquals("${read.why} $found", treecko, read.scan)
+    }
+
+    /** El recorrido entero: la app pide capturar, el servicio mira la pantalla (con la ficha dibujada delante) y la lectura llega a lo que recoge la web. */
+    @Test fun escaneaLoQueHayEnPantalla() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        fun sh(cmd: String) = ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(cmd)).use { it.readBytes() }
+        sh("appops set app.agendago PROJECT_MEDIA allow") // concede la captura sin el diálogo, que una prueba no puede pulsar
+        sh("pm grant app.agendago android.permission.POST_NOTIFICATIONS")
+        Scans.take()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    a.setContentView(object : View(a) {
+                        override fun onDraw(canvas: Canvas) = page(canvas, width)
+                    })
+                    a.Bridge().startScan()
+                }
+                val end = SystemClock.elapsedRealtime() + 60_000
+                while (Scans.count() == 0 && SystemClock.elapsedRealtime() < end) Thread.sleep(300)
+                val out = Scans.take()
+                val scans = out.getJSONArray("scans")
+                assertEquals(out.toString(), 1, scans.length())
+                val s = scans.getJSONObject(0)
+                assertEquals(out.toString(), treecko, Scan(s.getString("name"), s.getInt("cp"), s.getInt("hp"), s.getInt("a"), s.getInt("d"), s.getInt("s"), s.getBoolean("lucky")))
+            }
+        } finally {
+            inst.targetContext.stopService(Intent(inst.targetContext, ScanService::class.java))
+        }
     }
 
     @Test fun laAppArranca() {

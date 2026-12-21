@@ -129,7 +129,11 @@ class ScanService : Service() {
     }
 
     private fun step() {
-        val img = images?.acquireLatestImage() ?: return
+        val img = images?.acquireLatestImage()
+        if (img == null) {
+            seen?.let(::save) // sin imagen nueva la pantalla no ha cambiado: lo último leído sigue delante, quieto
+            return
+        }
         val w = img.width
         val h = img.height
         val bmp = try {
@@ -143,15 +147,17 @@ class ScanService : Service() {
             val read = Reader.read(w, h, found) { x, y -> bmp.getPixel(x, y) }
             Scans.frame(read.why, found, w, h)
             // Dos lecturas seguidas iguales: la ficha ya está quieta (al pasar de un Pokémon a otro las barras se animan).
-            val same = read.scan != null && read.scan == seen
+            if (read.scan != null && read.scan == seen) save(read.scan)
             seen = read.scan
-            if (same && Scans.add(read.scan!!)) {
-                getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
-                getSystemService(NotificationManager::class.java).notify(1, note())
-            }
         } finally {
             bmp.recycle()
         }
+    }
+
+    private fun save(scan: Scan) {
+        if (!Scans.add(scan)) return
+        getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
+        getSystemService(NotificationManager::class.java).notify(1, note())
     }
 
     private fun note(): Notification = Notification.Builder(this, CHANNEL)
