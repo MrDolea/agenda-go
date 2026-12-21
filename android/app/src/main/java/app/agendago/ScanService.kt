@@ -5,9 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -17,10 +21,17 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -46,8 +57,34 @@ object Scans {
     private var error: String? = null
     private val reasons = HashMap<String, Int>() // por qué no se leyó cada pantalla: motivos, nunca el texto que había
     private var last = ""
+    private val known = HashMap<String, MutableList<String>>() // los ya guardados: «PC|PS» → nombres
 
-    @Synchronized fun add(s: Scan) = list.add(s)
+    /** Lo que marca el círculo sobre el juego: 0, no hay ficha delante · 1, Pokémon sin guardar · 2, ya guardado. */
+    @Volatile var state = 0
+
+    /** Los Pokémon que la app ya tiene, que la web manda al empezar: uno por línea, «PC|PS|nombre». */
+    @Synchronized fun setKnown(text: String) {
+        known.clear()
+        text.lineSequence().map { it.split('|', limit = 3) }.filter { it.size == 3 }.forEach { learn(it[0], it[1], it[2]) }
+    }
+
+    private fun learn(cp: Any, hp: Any, name: String) {
+        known.getOrPut("$cp|$hp") { ArrayList() }.add(Reader.norm(name))
+    }
+
+    /**
+     * ¿Está ya guardado el Pokémon de esta ficha? Mismo PC, mismos PS y un nombre que cuadre (el leído puede traer algún signo de más).
+     * shortcut: dos Pokémon iguales en especie, PC y PS se dan por el mismo; distinguirlos por peso y altura si llega a estorbar.
+     */
+    @Synchronized fun knows(s: Seen): Boolean {
+        val n = Reader.norm(s.name)
+        return n.length >= 3 && known["${s.cp}|${s.hp}"]?.any { it.length >= 3 && (it.contains(n) || n.contains(it)) } == true
+    }
+
+    @Synchronized fun add(s: Scan): Boolean {
+        learn(s.cp, s.hp, s.name)
+        return list.add(s)
+    }
 
     @Synchronized fun count() = list.size
 
@@ -72,7 +109,7 @@ object Scans {
 
     @Synchronized fun take(): JSONObject {
         val out = JSONObject().put("frames", frames).put("dump", dump ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL)
-            .put("reasons", JSONObject(reasons as Map<*, *>)).put("last", last)
+            .put("reasons", JSONObject(reasons as Map<*, *>)).put("last", last).put("known", known.values.sumOf { it.size })
             .put("scans", JSONArray(list.map {
                 JSONObject().put("name", it.name).put("cp", it.cp).put("hp", it.hp).put("a", it.a).put("d", it.d).put("s", it.s).put("lucky", it.lucky)
             }))
@@ -87,7 +124,102 @@ object Scans {
 }
 
 /**
- * Mira la pantalla mientras estás en el juego: cada ficha con la valoración abierta que ve dos veces seguidas igual se guarda y el móvil vibra.
+ * El círculo que flota sobre el juego y dice si el Pokémon abierto ya está guardado: ✓ guardado, + nuevo, un punto si no hay ficha delante.
+ * Es un dibujo, sin letras, para que el propio escáner no lo lea; y se arrastra, por si tapa algo del juego.
+ */
+private class Badge(c: Context) : View(c) {
+    private val wm = c.getSystemService(WindowManager::class.java)
+    private val d = resources.displayMetrics.density
+    private val lp = WindowManager.LayoutParams(
+        (56 * d).toInt(), (56 * d).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val mark = Path()
+    private val pop = OvershootInterpolator()
+    private var dx = 0f
+    private var dy = 0f
+
+    var state = -1
+        set(v) {
+            if (field == v) return
+            field = v
+            contentDescription = if (v == 2) "Ya guardado" else if (v == 1) "Sin guardar" else "Agenda GO mirando la pantalla"
+            invalidate()
+            if (v == 2) { // el momento que importa, que se note: ya está guardado
+                scaleX = .6f
+                scaleY = .6f
+                animate().scaleX(1f).scaleY(1f).setInterpolator(pop).setDuration(260)
+            }
+        }
+
+    /** A la izquierda, a la altura del Pokémon: ahí la ficha del juego no tiene botones. */
+    fun show(screenHeight: Int) {
+        state = 0
+        lp.x = (8 * d).toInt()
+        lp.y = screenHeight * 22 / 100
+        wm.addView(this, lp)
+    }
+
+    fun hide() = wm.removeViewImmediate(this)
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            dx = lp.x - e.rawX
+            dy = lp.y - e.rawY
+        } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
+            lp.x = (e.rawX + dx).toInt()
+            lp.y = (e.rawY + dy).toInt()
+            wm.updateViewLayout(this, lp)
+        }
+        return true
+    }
+
+    override fun onDraw(c: Canvas) {
+        val r = width / 2f
+        val saved = state == 2
+        paint.style = Paint.Style.FILL
+        paint.color = if (saved) LIGHT else DARK
+        paint.setShadowLayer(3 * d, 0f, 1.5f * d, 0x66000000)
+        c.drawCircle(r, r, r - 5 * d, paint)
+        paint.clearShadowLayer()
+        paint.style = Paint.Style.STROKE
+        paint.color = if (saved) DARK else LIGHT
+        if (!saved) { // un borde claro, para que se vea también sobre fondos oscuros
+            paint.strokeWidth = 1.5f * d
+            c.drawCircle(r, r, r - 5 * d, paint)
+        }
+        paint.strokeWidth = 3 * d
+        mark.rewind()
+        when (state) {
+            2 -> {
+                mark.moveTo(r - 9 * d, r + d)
+                mark.lineTo(r - 3 * d, r + 7 * d)
+                mark.lineTo(r + 9 * d, r - 6 * d)
+            }
+            1 -> {
+                mark.moveTo(r - 8 * d, r)
+                mark.lineTo(r + 8 * d, r)
+                mark.moveTo(r, r - 8 * d)
+                mark.lineTo(r, r + 8 * d)
+            }
+            else -> mark.addCircle(r, r, d, Path.Direction.CW)
+        }
+        c.drawPath(mark, paint)
+    }
+
+    private companion object {
+        const val LIGHT = 0xFFF5F3EF.toInt()
+        const val DARK = 0xFF0E0E10.toInt()
+    }
+}
+
+/**
+ * Mira la pantalla mientras estás en el juego. Con la ficha de un Pokémon delante, el círculo dice si ya está guardado;
+ * con la valoración abierta, la ficha que ve dos veces seguidas igual se guarda y el móvil vibra.
  * Las imágenes se leen en el propio móvil y se descartan al momento; no se guardan ni salen de él.
  */
 class ScanService : Service() {
@@ -96,8 +228,11 @@ class ScanService : Service() {
     private var images: ImageReader? = null
     private val thread = HandlerThread("scan").apply { start() }
     private val handler = Handler(thread.looper)
+    private val main = Handler(Looper.getMainLooper())
     private val ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private var badge: Badge? = null
     private var seen: Scan? = null
+    private var last: Seen? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -132,6 +267,14 @@ class ScanService : Service() {
         }, handler)
         val dm = DisplayMetrics()
         getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm)
+        Scans.state = 0
+        // Sin el permiso de mostrarse encima se escanea igual: avisa la vibración, pero no hay círculo.
+        if (Settings.canDrawOverlays(this)) badge = try {
+            Badge(this).also { it.show(dm.heightPixels) }
+        } catch (e: RuntimeException) {
+            Scans.fail(e.toString()) // hay móviles que no dejan pintar encima aunque el permiso conste
+            null
+        }
         val reader = ImageReader.newInstance(dm.widthPixels, dm.heightPixels, PixelFormat.RGBA_8888, 2)
         images = reader
         display = p.createVirtualDisplay("agenda-go", dm.widthPixels, dm.heightPixels, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler)
@@ -143,6 +286,7 @@ class ScanService : Service() {
         val img = images?.acquireLatestImage()
         if (img == null) {
             seen?.let(::save) // sin imagen nueva la pantalla no ha cambiado: lo último leído sigue delante, quieto
+            mark()
             return
         }
         val w = img.width
@@ -160,6 +304,8 @@ class ScanService : Service() {
             // Dos lecturas seguidas iguales: la ficha ya está quieta (al pasar de un Pokémon a otro las barras se animan).
             if (read.scan != null && read.scan == seen) save(read.scan)
             seen = read.scan
+            last = read.seen
+            mark()
         } finally {
             bmp.recycle()
         }
@@ -169,6 +315,14 @@ class ScanService : Service() {
         if (!Scans.add(scan)) return
         getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
         getSystemService(NotificationManager::class.java).notify(1, note())
+    }
+
+    /** Pone en el círculo lo que toca según la última ficha vista. */
+    private fun mark() {
+        val state = last?.let { if (Scans.knows(it)) 2 else 1 } ?: 0
+        if (state == Scans.state) return
+        Scans.state = state
+        main.post { badge?.state = state }
     }
 
     private fun note(): Notification = Notification.Builder(this, CHANNEL)
@@ -182,6 +336,8 @@ class ScanService : Service() {
     override fun onDestroy() {
         val p = projection
         projection = null
+        badge?.hide()
+        badge = null
         handler.removeCallbacks(tick)
         // Se recoge en el hilo del escáner, cuando acabe con la imagen que tenga entre manos: cerrarle el lector a medias tumbaría la app.
         handler.post {

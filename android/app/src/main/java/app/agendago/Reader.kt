@@ -10,8 +10,11 @@ data class Line(val text: String, val l: Int, val t: Int, val r: Int, val b: Int
 /** Lo que se lee de la ficha de un Pokémon con la valoración abierta. Qué Pokémon es lo decide la web, que tiene los datos del juego. */
 data class Scan(val name: String, val cp: Int, val hp: Int, val a: Int, val d: Int, val s: Int, val lucky: Boolean)
 
-/** La lectura, o el motivo por el que esta pantalla no vale. */
-class Read(val scan: Scan?, val why: String)
+/** La cabecera de la ficha, que se ve con la valoración abierta o sin ella: basta para saber si ese Pokémon ya está guardado. */
+data class Seen(val name: String, val cp: Int, val hp: Int)
+
+/** La lectura, o el motivo por el que esta pantalla no vale; y la cabecera, si la pantalla es la ficha de un Pokémon. */
+class Read(val scan: Scan?, val why: String, val seen: Seen? = null)
 
 /**
  * Lee la ficha del juego a partir del texto ya reconocido y de los píxeles. No depende de Android: se prueba con pantallas dibujadas.
@@ -21,33 +24,37 @@ object Reader {
     private val CP = Regex("^\\D{0,3}(\\d{2,5})$")
     private val HP = Regex("(\\d{1,3})\\s*/\\s*(\\d{1,3})")
     private val LUCKY = Regex("suerte|lucky")
-    private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("[^a-z]"), "")
+    fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("[^a-z]"), "")
 
     fun read(w: Int, h: Int, lines: List<Line>, px: (Int, Int) -> Int): Read {
-        val atk = lines.find { norm(it.text) in setOf("ataque", "attack") } ?: return Read(null, "sin valoración")
-        val def = lines.find { norm(it.text) in setOf("defensa", "defense") } ?: return Read(null, "sin valoración")
+        val atk = lines.find { norm(it.text) in setOf("ataque", "attack") }
+        val def = lines.find { norm(it.text) in setOf("defensa", "defense") }
+        val (seen, miss) = header(h, lines, atk?.t ?: h)
+        if (atk == null || def == null) return Read(null, "sin valoración", seen)
         val pitch = def.t - atk.t
-        if (pitch < h / 60) return Read(null, "valoración rara")
+        if (pitch < h / 60) return Read(null, "valoración rara", seen)
 
         // PS va una fila por debajo de Defensa, a la misma distancia que hay entre Ataque y Defensa; su etiqueta es corta y puede no leerse.
         val third = lines.find { norm(it.text) in setOf("ps", "hp") && it.t > def.t + pitch / 2 } ?: Line("", atk.l, def.t + pitch, atk.r, def.b + pitch)
         val bars = listOf(atk, def, third).mapIndexed { k, label -> bar(w, h, atk.l, atk.t + k * pitch, pitch, label, px) }
         val longest = bars.maxOf { it.second }
         val shown = bars.joinToString(" ") { "${it.first}/${it.second}" }
-        if (longest < w * 15 / 100 || bars.any { it.second < longest * 85 / 100 }) return Read(null, "barras $shown")
+        if (longest < w * 15 / 100 || bars.any { it.second < longest * 85 / 100 }) return Read(null, "barras $shown", seen)
+        if (seen == null) return Read(null, miss)
         val (a, d, s) = bars.map { (15.0 * it.first / it.second).roundToInt() }
-
-        val cpLine = lines.filter { it.b < h * 3 / 10 && CP.matches(it.text.replace(" ", "")) }.maxByOrNull { it.b - it.t }
-            ?: return Read(null, "sin PC")
-        val hpLine = lines.find { it.t > cpLine.b && it.b < atk.t && HP.containsMatchIn(it.text) } ?: return Read(null, "sin PS")
-        // El nombre es el texto justo encima de los PS; «Pokémon con suerte» no cuenta.
         val lucky = lines.any { LUCKY.containsMatchIn(norm(it.text)) }
-        val name = lines.filter { it.t > cpLine.b && it.b <= (hpLine.t + hpLine.b) / 2 && it !== hpLine && norm(it.text).length >= 3 && !LUCKY.containsMatchIn(norm(it.text)) }
-            .maxByOrNull { it.b } ?: return Read(null, "sin nombre")
+        return Read(Scan(seen.name, seen.cp, seen.hp, a, d, s, lucky), "ok", seen)
+    }
 
-        val cp = CP.find(cpLine.text.replace(" ", ""))!!.groupValues[1].toInt()
-        val hp = HP.find(hpLine.text)!!.groupValues[2].toInt()
-        return Read(Scan(name.text.trim(), cp, hp, a, d, s, lucky), "ok")
+    /** Nombre, PC y PS de la ficha, o qué falta. `bottom`: donde empieza la valoración si está abierta; si no, el final de la pantalla. */
+    private fun header(h: Int, lines: List<Line>, bottom: Int): Pair<Seen?, String> {
+        val cpLine = lines.filter { it.b < h * 3 / 10 && CP.matches(it.text.replace(" ", "")) }.maxByOrNull { it.b - it.t } ?: return null to "sin PC"
+        // La de más arriba: sin la valoración abierta hay más cifras con barra por debajo (la fecha de captura, por ejemplo).
+        val hpLine = lines.filter { it.t > cpLine.b && it.b < bottom && HP.containsMatchIn(it.text) }.minByOrNull { it.t } ?: return null to "sin PS"
+        // El nombre es el texto justo encima de los PS; «Pokémon con suerte» no cuenta.
+        val name = lines.filter { it.t > cpLine.b && it.b <= (hpLine.t + hpLine.b) / 2 && it !== hpLine && norm(it.text).length >= 3 && !LUCKY.containsMatchIn(norm(it.text)) }
+            .maxByOrNull { it.b } ?: return null to "sin nombre"
+        return Seen(name.text.trim(), CP.find(cpLine.text.replace(" ", ""))!!.groupValues[1].toInt(), HP.find(hpLine.text)!!.groupValues[2].toInt()) to "ok"
     }
 
     /**

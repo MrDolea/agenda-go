@@ -25,6 +25,7 @@ const PATHS = {
   evolve: '<path d="m7 11 5-5 5 5"/><path d="m7 18 5-5 5 5"/>',
   transfer: '<path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 12 4 4-4 4"/><path d="M21 16H7"/>',
   keep: '<path d="m5 12 5 5 9-10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
   sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
@@ -188,9 +189,11 @@ function scanPage(what) {
       <p class="what">${scanLast.unknown.length ? `He visto ${scanLast.unknown.length}, pero sus datos no cuadraban. Si llevan mote, quítaselo o no los reconoceré.` : 'La valoración tiene que estar abierta, con las tres barras a la vista.'}</p>
       ${go('Volver a intentarlo')}<button class="btn wide" type="button" data-diag>Enviar diagnóstico</button>`;
   return `<header class="dh"><h1>Escanear</h1></header>
-    <ol class="steps"><li><b>Acepta la captura</b><span>Android lo pide cada vez.</span></li>
-    <li><b>Abre un Pokémon y elige Valorar</b><span>Está en el menú de su ficha.</span></li>
-    <li><b>Pasa de uno a otro</b><span>Cada vibración es uno leído.</span></li>
+    <p class="what">Un círculo sobre el juego te dice si cada Pokémon ya está guardado.</p>
+    <ol class="steps"><li><b>Da los dos permisos</b><span>Mostrar sobre otras apps y capturar la pantalla.</span></li>
+    <li><b>Ordena tu almacén por recientes</b><span>Al llegar al primero ya guardado, estás al día.</span></li>
+    <li><b>Abre un Pokémon</b><span class="mks"><i class="mk">${ico('plus')}</i>nuevo<i class="mk ok">${ico('keep')}</i>ya guardado</span></li>
+    <li><b>Valora los nuevos</b><span>Vibra y el círculo pasa a guardado.</span></li>
     <li><b>Vuelve a Agenda GO</b><span>Tu colección se actualiza sola.</span></li></ol>${go('Empezar')}`;
 }
 function onScans() {
@@ -535,7 +538,10 @@ function onClick(ev) {
   else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; const x = $('.tp', view).scrollLeft; render(); $('.tp', view).scrollLeft = x; }
   else if ((el = hit('[data-more]'))) { ui[el.dataset.more] += 60; if (el.dataset.more === 'limAll') $('#all').innerHTML = allGrid(); else render(); }
   else if (hit('[data-scan]')) location.hash = '#x';
-  else if (hit('[data-scan-go]')) window.Android.startScan();
+  else if (hit('[data-scan-go]')) {
+    window.Android.setKnown?.(S.meta.demo ? '' : C.knownLines(S.mons)); // las versiones anteriores de la app no tienen círculo
+    window.Android.startScan();
+  }
   else if (hit('[data-diag]')) window.Android.share(JSON.stringify(scanLast));
   else if (hit('[data-install]')) {
     if (installEvt) { installEvt.prompt(); installEvt = null; }

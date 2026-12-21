@@ -228,6 +228,10 @@ html.dt #view { transform: scale(.965); opacity: .45; }
 .steps li::before { content: counter(st); grid-row: 1 / 3; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--s2); font-weight: 800; font-variant-numeric: tabular-nums; }
 .steps b { font-size: 15px; line-height: 1.25; }
 .steps span { grid-column: 2; font-size: 13px; color: var(--mu); }
+.steps .mks { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.mk { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--tx); color: var(--tx); }
+.mk.ok { margin-left: 10px; background: var(--tx); box-shadow: none; color: var(--bg); }
+.mk .i { width: 16px; height: 16px; stroke-width: 3; }
 .how ol { display: grid; gap: 6px; padding: 0 0 8px 20px; line-height: 1.45; }
 
 /* ---------- Fichas ---------- */

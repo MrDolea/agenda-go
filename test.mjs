@@ -107,6 +107,7 @@ if (process.argv.includes('-v')) {
   assert.equal(C.fromScan({ name: 'Treecko', cp: 839, hp: 95, ...tk }), null, 'unos PS que no cuadran se descartan');
   assert.equal(C.fromScan({ name: 'Treecko', cp: 839, hp: 94, a: 14, d: 15, s: 14 }), null, 'unas barras mal leídas se descartan');
   assert.equal(C.fromScan({ name: 'Bichito', cp: 839, hp: 94, ...tk }), null, 'un mote no se reconoce');
+  assert.equal(C.knownLines([C.fromScan({ name: 'Treecko', cp: 839, hp: 94, ...tk }), { sp: 'no_existe', cp: 1 }]), '839|94|Treecko', 'lo guardado, como lo verá el círculo sobre el juego');
   // El juego llama «Sandshrew» también al de Alola: lo distinguen el PC y los PS.
   const al = { a: 10, d: 11, s: 12, lvl: 20 };
   assert.equal(C.fromScan(raw('Sandshrew', sp('sandshrew_alolan'), al)).sp, 'sandshrew_alolan');

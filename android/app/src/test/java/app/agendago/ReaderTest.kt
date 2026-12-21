@@ -1,7 +1,9 @@
 package app.agendago
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** El lector, con una pantalla dibujada a mano: texto ya reconocido más los píxeles de las barras. */
@@ -64,6 +66,28 @@ class ReaderTest {
         val r = read(page)
         assertNull(r.scan)
         assertEquals("sin valoración", r.why)
+    }
+
+    @Test fun sinValoracionSeReconoceLaFicha() {
+        // Más abajo en la ficha hay otra cifra con barra, la fecha de captura: los PS son la de arriba.
+        val r = read(listOf(Line("21/12/2026", 400, 2200, 680, 2240)) + page)
+        assertNull(r.scan)
+        assertEquals(Seen("Treecko", 839, 94), r.seen)
+        assertNull(read(listOf(Line("Tienda", 400, 300, 680, 380))).seen) // cualquier otra pantalla no es una ficha
+    }
+
+    @Test fun sabeCualesEstanYaGuardados() {
+        Scans.setKnown("839|94|Treecko\n1500|120|Raichu (Alolan)\nlínea rota")
+        assertTrue(Scans.knows(Seen("Treecko", 839, 94)))
+        assertTrue(Scans.knows(Seen("Treecko ♂", 839, 94))) // el signo del sexo, leído junto al nombre
+        assertTrue(Scans.knows(Seen("Raichu", 1500, 120))) // en el juego la forma no va en el nombre
+        assertFalse(Scans.knows(Seen("Treecko", 840, 94)))
+        assertFalse(Scans.knows(Seen("Torchic", 839, 94)))
+        assertFalse(Scans.knows(Seen("Mudkip", 500, 80)))
+        Scans.add(Scan("Mudkip", 500, 80, 1, 2, 3, false)) // recién valorado: desde ya, guardado
+        assertTrue(Scans.knows(Seen("Mudkip", 500, 80)))
+        Scans.setKnown("")
+        assertFalse(Scans.knows(Seen("Treecko", 839, 94)))
     }
 
     @Test fun sinBarrasNoSeInventaNada() {

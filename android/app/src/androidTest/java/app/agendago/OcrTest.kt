@@ -26,8 +26,8 @@ import org.junit.runner.RunWith
 /** En un Android de verdad (el emulador de GitHub): reconocimiento de texto real, captura de pantalla real y arranque de la app. */
 @RunWith(AndroidJUnit4::class)
 class OcrTest {
-    /** Una ficha como la del juego con la valoración abierta (Treecko, PC 839, 94 PS, barras 15/7/0), dibujada a escala del ancho. */
-    private fun page(c: Canvas, w: Int) {
+    /** Una ficha como la del juego (Treecko, PC 839, 94 PS), con la valoración abierta (barras 15/7/0) o sin ella, dibujada a escala del ancho. */
+    private fun page(c: Canvas, w: Int, appraisal: Boolean = true) {
         val k = w / 1080f
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
         fun text(s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.CENTER) {
@@ -46,6 +46,7 @@ class OcrTest {
         text("Treecko", 540f, 1130f, 84f, 0xFF44696C.toInt())
         rect(240, 1180, 840, 1196, 0xFF6DEDB1.toInt())
         text("94 / 94 PS", 540f, 1260f, 44f, 0xFF7A8A8C.toInt())
+        if (!appraisal) return
         // La valoración: cada etiqueta y, debajo, su barra de tres tramos.
         listOf("Ataque" to 15, "Defensa" to 7, "PS" to 0).forEachIndexed { row, (label, iv) ->
             val y = 1700 + row * 130
@@ -69,32 +70,50 @@ class OcrTest {
         assertEquals("${read.why} $found", treecko, read.scan)
     }
 
-    /** El recorrido entero: la app pide capturar, el servicio mira la pantalla (con la ficha dibujada delante) y la lectura llega a lo que recoge la web. */
+    /**
+     * El recorrido entero: la app pide capturar y el servicio mira la pantalla, con la ficha dibujada delante.
+     * Sin valorar, el círculo la da por nueva; al abrir la valoración se lee, llega a lo que recoge la web y el círculo pasa a guardada.
+     */
     @Test fun escaneaLoQueHayEnPantalla() {
         val inst = InstrumentationRegistry.getInstrumentation()
         fun sh(cmd: String) = ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(cmd)).use { it.readBytes() }
         sh("appops set app.agendago PROJECT_MEDIA allow") // concede la captura sin el diálogo, que una prueba no puede pulsar
         sh("pm grant app.agendago android.permission.POST_NOTIFICATIONS")
+        sh("appops set app.agendago SYSTEM_ALERT_WINDOW allow") // y el círculo sobre la pantalla
         Scans.take()
+        Scans.setKnown("")
+        Scans.state = 0
+        var appraisal = false
+        lateinit var sheet: View
+        fun wait(ms: Long, done: () -> Boolean) {
+            val end = SystemClock.elapsedRealtime() + ms
+            while (!done() && SystemClock.elapsedRealtime() < end) Thread.sleep(300)
+        }
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { a ->
                     // La web no pinta nada en esta prueba, y cargarla le quita fuerza al emulador.
                     (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as WebView).loadUrl("about:blank")
-                    a.setContentView(object : View(a) {
-                        override fun onDraw(canvas: Canvas) = page(canvas, width)
-                    })
+                    sheet = object : View(a) {
+                        override fun onDraw(canvas: Canvas) = page(canvas, width, appraisal)
+                    }
+                    a.setContentView(sheet)
                     a.Bridge().startScan()
                 }
-                val end = SystemClock.elapsedRealtime() + 90_000
-                while (Scans.count() == 0 && SystemClock.elapsedRealtime() < end) Thread.sleep(300)
+                wait(90_000) { Scans.state == 1 }
+                val before = Scans.state
+                appraisal = true
+                inst.runOnMainSync { sheet.invalidate() }
+                wait(60_000) { Scans.count() > 0 && Scans.state == 2 }
+                val after = Scans.state
                 // Si falla, que diga qué había de verdad en pantalla (otra captura, leída aquí) además de lo que vio el servicio.
                 val shot = inst.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
                 val texts = lines(Tasks.await(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(shot, 0))))
                 val onScreen = Reader.read(shot.width, shot.height, texts) { x, y -> shot.getPixel(x, y) }
                 val out = Scans.take()
-                val info = "$out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
+                val info = "círculo $before→$after · $out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
                 Log.i("agendago-prueba", info)
+                assertEquals(info, 1 to 2, before to after)
                 val scans = out.getJSONArray("scans")
                 assertEquals(info, 1, scans.length())
                 val s = scans.getJSONObject(0)

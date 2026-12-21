@@ -9,6 +9,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -24,6 +25,7 @@ class MainActivity : Activity() {
     private var picker: ValueCallback<Array<Uri>>? = null
     private var scanning = false
     private var away = false // el escaneo dura mientras estás fuera, en el juego; al volver se termina
+    private var asked = false // el permiso del círculo se pide una vez por sesión; si no se da, se escanea sin él
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -94,11 +96,23 @@ class MainActivity : Activity() {
 
     private fun capture() = startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), CAPTURE)
 
+    /** Antes de capturar: el permiso para pintar el círculo sobre el juego, que se da en una pantalla de Android. */
+    private fun overlay() {
+        if (asked || Settings.canDrawOverlays(this)) return capture()
+        asked = true
+        try {
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), OVERLAY)
+        } catch (e: ActivityNotFoundException) {
+            capture() // este móvil no tiene esa pantalla: se escanea sin círculo
+        }
+    }
+
     // Con el aviso permitido o sin él, se escanea igual.
-    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = capture()
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = overlay()
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        if (code == PICK) {
+        if (code == OVERLAY) capture()
+        else if (code == PICK) {
             picker?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data))
             picker = null
         } else if (code == CAPTURE && result == RESULT_OK && data != null) {
@@ -114,8 +128,12 @@ class MainActivity : Activity() {
         fun startScan() = runOnUiThread {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-            else capture()
+            else overlay()
         }
+
+        /** Los Pokémon ya guardados (uno por línea, «PC|PS|nombre»), para que el círculo los reconozca sobre el juego. */
+        @JavascriptInterface
+        fun setKnown(text: String) = Scans.setKnown(text)
 
         @JavascriptInterface
         fun takeScans(): String = Scans.take().put("version", packageManager.getPackageInfo(packageName, 0).versionName).toString()
@@ -130,5 +148,6 @@ class MainActivity : Activity() {
         const val HOME = "https://mrdolea.github.io/agenda-go/"
         private const val PICK = 1
         private const val CAPTURE = 2
+        private const val OVERLAY = 3
     }
 }

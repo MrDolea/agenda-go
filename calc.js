@@ -427,13 +427,17 @@ export function importMons(text) {
 // Lo que la app Android lee de la ficha del juego (nombre, PC, PS y las tres barras de la valoración) convertido en un Pokémon.
 // El nombre no dice la forma (Alola, Galar…): vale la primera de ese número cuyo PC y PS cuadran con lo leído a algún nivel.
 // Si no cuadra ninguna, la lectura estaba mal (o el nombre es un mote) y se descarta en vez de guardar un dato falso.
+const hpOf = (sp, s, lvl) => Math.max(10, Math.floor((sp.s + s) * cpmAt(lvl)));
+// Lo que la app Android necesita para reconocer sobre el juego un Pokémon ya guardado: «PC|PS|nombre», uno por línea.
+export const knownLines = (mons) => mons.filter((m) => BY[m.sp]).map((m) => `${m.cp}|${hpOf(BY[m.sp], m.s, m.lvl)}|${BY[m.sp].n}`).join('\n');
+
 export function fromScan({ name, cp, hp, a, d, s, lucky }) {
   const named = findSpecies(name)[0];
   if (!named) return null;
   const forms = BYDEX[named.dex].filter((x) => !x.mg).sort((x, y) => (y === named) - (x === named));
   for (const sp of forms)
     for (let lvl = 1; lvl <= 51; lvl += 0.5)
-      if (calcCP(sp, a, d, s, lvl) === cp && (!hp || Math.max(10, Math.floor((sp.s + s) * cpmAt(lvl))) === hp))
+      if (calcCP(sp, a, d, s, lvl) === cp && (!hp || hpOf(sp, s, lvl) === hp))
         return { sp: sp.id, cp, lvl, a, d, s, lu: lucky ? 1 : undefined };
   return null;
 }
