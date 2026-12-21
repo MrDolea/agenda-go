@@ -121,8 +121,8 @@ function hoy(now) {
   } else {
     h += `<a class="promo" href="#coleccion"><b>Importa tu colección</b><span>Verás tu equipo contra cada jefe y qué subir.</span>${ico('chevron')}</a>`;
   }
-  const min = Math.round((now - S.t) / 60000);
-  return `${h}${installRow()}<p class="foot">${S.offline ? 'Sin conexión · datos guardados' : min < 1 ? 'Actualizado ahora' : `Actualizado hace ${span(min * 60000)}`}</p>${credits}`;
+  // Al pie no va nada, salvo el aviso de que lo que se ve es lo guardado. Los créditos están en Eventos y en Colección.
+  return `${h}${installRow()}${S.offline ? '<p class="foot">Sin conexión · datos guardados</p>' : ''}`;
 }
 
 // ---------- Eventos ----------
@@ -540,8 +540,7 @@ async function importFrom(getText, demo) {
 const repaint = (same) => {
   for (const b of $$('[data-refresh]')) b.classList.remove('spin');
   if (same && view.firstChild) {
-    const foot = $('.foot', view);
-    if (foot && tab === 'hoy') foot.textContent = S.offline ? 'Sin conexión · datos guardados' : 'Actualizado ahora';
+    if (tab === 'hoy' && !S.offline) $('.foot', view)?.remove(); // ha vuelto la conexión
     return;
   }
   const first = !view.firstChild || $('.sk', view);
