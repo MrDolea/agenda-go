@@ -3,10 +3,12 @@ package app.agendago
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +22,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -106,14 +109,23 @@ class OcrTest {
                 inst.runOnMainSync { sheet.invalidate() }
                 wait(60_000) { Scans.count() > 0 && Scans.state == 2 }
                 val after = Scans.state
+                Thread.sleep(600) // que el círculo termine de pintarse
                 // Si falla, que diga qué había de verdad en pantalla (otra captura, leída aquí) además de lo que vio el servicio.
                 val shot = inst.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
                 val texts = lines(Tasks.await(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(shot, 0))))
                 val onScreen = Reader.read(shot.width, shot.height, texts) { x, y -> shot.getPixel(x, y) }
+                // El círculo, visto en la captura: guardado es un disco claro, a la izquierda, sobre el azul de la ficha.
+                var light = 0
+                for (y in shot.height * 15 / 100 until shot.height * 35 / 100) for (x in 0 until shot.width / 6) {
+                    val p = shot.getPixel(x, y)
+                    if (Color.red(p) > 230 && Color.green(p) > 230 && Color.blue(p) > 220) light++
+                }
                 val out = Scans.take()
-                val info = "círculo $before→$after · $out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
+                val info = "círculo $before→$after, $light px claros, permiso ${Settings.canDrawOverlays(inst.targetContext)} · $out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
                 Log.i("agendago-prueba", info)
                 assertEquals(info, 1 to 2, before to after)
+                assertTrue(info, light > 2000)
+                assertEquals(info, 1, out.getInt("known"))
                 val scans = out.getJSONArray("scans")
                 assertEquals(info, 1, scans.length())
                 val s = scans.getJSONObject(0)

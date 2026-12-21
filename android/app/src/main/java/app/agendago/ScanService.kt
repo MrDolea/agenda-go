@@ -82,8 +82,9 @@ object Scans {
     }
 
     @Synchronized fun add(s: Scan): Boolean {
+        if (!list.add(s)) return false // con la pantalla quieta se vuelve a ofrecer el mismo varias veces por segundo
         learn(s.cp, s.hp, s.name)
-        return list.add(s)
+        return true
     }
 
     @Synchronized fun count() = list.size
