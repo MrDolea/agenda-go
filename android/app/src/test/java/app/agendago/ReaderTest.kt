@@ -203,8 +203,8 @@ class ReaderTest {
         assertTrue(Scans.knows(tile("OEevee", 900, true))) // la etiqueta del juego, leída como una letra; y de este no se sabe el color
         assertTrue(Scans.knows(tile("Raichu", 700)))
         assertTrue(Scans.knows(Seen("Bulbasaur", 2150, 130))) // la ficha sigue reconociéndolos
-        Scans.add(Scan("Mudkip", 500, 80, 1, 2, 3, false))
-        assertTrue(Scans.knows(tile("Mudkip", 500)) && Scans.knows(tile("Mudkip", 500, true))) // recién valorado
+        assertTrue(Scans.add(Scan("Torchic", 510, 70, 1, 2, 3, false))) // otro que el de la prueba de la ficha: lo leído se comparte entre pruebas
+        assertTrue(Scans.knows(tile("Torchic", 510)) && Scans.knows(tile("Torchic", 510, true))) // recién valorado
         // Al abrir un Pokémon desde el almacén, su casilla dice si es variocolor.
         val seen = listOf(tile("Bulbasaur", 2150, true), tile("Zacian", 5165, true), tile("Pidgey", 300), tile("Pidgey", 300, true), tile("Eevee", 900))
         assertEquals(true, Scans.listed(seen, Seen("Bulbasaur", 2150, 130)))

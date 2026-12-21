@@ -258,7 +258,8 @@ class OcrTest {
                 assertEquals(info, 1, scans.length())
                 val s = scans.getJSONObject(0)
                 assertEquals(info, treecko, Scan(s.getString("name"), s.getInt("cp"), s.getInt("hp"), s.getInt("a"), s.getInt("d"), s.getInt("s"), s.getBoolean("lucky")))
-                assertEquals(info, "2025 06/29 false false false", "${s.getString("date")} ${s.getBoolean("shiny")} ${s.getBoolean("fav")} ${s.getBoolean("bg")}")
+                // Del color no se sabe (no se pasó antes por el almacén) y no hay destellos; ni favorito ni fondo especial.
+                assertEquals(info, "2025 06/29 true false false false", "${s.getString("date")} ${s.isNull("shiny")} ${s.getBoolean("glint")} ${s.getBoolean("fav")} ${s.getBoolean("bg")}")
             }
         } finally {
             inst.targetContext.stopService(Intent(inst.targetContext, ScanService::class.java))

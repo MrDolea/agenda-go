@@ -210,8 +210,9 @@ object Scans {
             .put("scans", JSONArray(list.map {
                 val e = extras[it] ?: Extra()
                 JSONObject().put("name", it.name).put("cp", it.cp).put("hp", it.hp).put("a", it.a).put("d", it.d).put("s", it.s).put("lucky", it.lucky)
-                    // Variocolor: lo que dijo el almacén; si no se pasó por él, destellos en al menos dos miradas y en una de cada tres.
-                    .put("shiny", e.listed ?: (e.lit >= 2 && e.lit * 3 >= e.looks))
+                    // Variocolor: lo dice el almacén, si se pasó por él. Si no, los destellos de la ficha (en dos miradas o más, y en una de cada tres)
+                    // solo dan una pista: van y vienen, y no verlos no prueba nada.
+                    .put("shiny", e.listed ?: JSONObject.NULL).put("glint", e.lit >= 2 && e.lit * 3 >= e.looks)
                     .put("bg", e.sharp != Int.MAX_VALUE && e.sharp >= 12).put("fav", e.fav).put("date", e.date)
             }))
         list.clear()
