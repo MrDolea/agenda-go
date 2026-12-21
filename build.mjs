@@ -13,6 +13,16 @@ const get = async (u) => {
   return r.json();
 };
 
+// Imágenes grandes (renders de Pokémon HOME, 512 px) que publica PokeAPI: su lista dice qué número lleva cada forma.
+const homeCsv = (await (await fetch('https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/pokemon.csv')).text()).trim().split('\n').slice(1).map((l) => l.split(','));
+const homeBy = Object.fromEntries(homeCsv.map(([id, name, dex]) => [name, { id: +id, dex: +dex }]));
+const HOME_NAME = [['_alolan', '-alola'], ['_galarian', '-galar'], ['_hisuian', '-hisui'], ['_paldean', '-paldea'], ['_crowned_sword', '-crowned'], ['_crowned_shield', '-crowned'], ['_hero', '']];
+// Número de la imagen de una especie: el de su forma si la lista la tiene; el de su número de Pokédex si no es una forma; 0 si no hay (disfraces y formas raras).
+const homeId = (p) => {
+  const hit = homeBy[HOME_NAME.reduce((n, [a, b]) => n.replace(a, b), p.speciesId).replace(/_/g, '-')];
+  return hit?.dex === p.dex ? hit.id : p.speciesName.includes('(') ? 0 : p.dex;
+};
+
 const [gm, pk, i18n, ...rankings] = await Promise.all([
   get(PM + 'game_masters/master/latest/latest.json'),
   get(PVPOKE + 'gamemaster.json'),
@@ -81,6 +91,7 @@ const species = released
       n: nameEs(p),
       en: p.speciesName,
       dex: p.dex,
+      h: homeId(p) === p.dex ? undefined : homeId(p), // solo si no coincide con su número
       t: p.types.filter((t) => t !== 'none'),
       a: p.baseStats.atk,
       d: p.baseStats.def,
@@ -129,6 +140,7 @@ assert(moves.HYDRO_CANNON.p > 0 && moves.HYDRO_CANNON.d > 0 && moves.HYDRO_CANNO
 assert(moves.MUD_SHOT.f === 1 && moves.MUD_SHOT.e > 0);
 assert(Math.abs(cpm[78] - 0.7903) < 1e-4 && cpm.length === 101, 'cpm nivel 40');
 assert(Object.keys(pvp[1500]).length > 500);
+assert(by.bulbasaur.h === undefined && by.sandshrew_alolan.h > 10000 && by.zamazenta_crowned_shield.h > 10000 && by.zamazenta_hero.h === undefined && by.mewtwo_armored.h === 0, 'imágenes grandes');
 
 writeFileSync(new URL('./data.json', import.meta.url), JSON.stringify(data));
 console.log(`data.json: ${species.length} especies, ${Object.keys(moves).length} ataques, ${(JSON.stringify(data).length / 1024) | 0} KB`);

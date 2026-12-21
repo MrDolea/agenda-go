@@ -37,8 +37,9 @@ const ico = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH
 // Marca con significado (oscuro, shiny, con suerte): lleva nombre para los lectores de pantalla.
 const mark = (n, label) => `<svg class="i" viewBox="0 0 24 24" role="img" aria-label="${label}">${PATHS[n]}</svg>`;
 const DARK = mark('flame', 'Oscuro');
-const sprite = (sp, src, cls = 'sp', shiny) => {
-  const u = spriteUrl(sp, src, shiny);
+// `big`: carátulas y fichas piden la imagen grande; las caras y filas pequeñas, el icono.
+const sprite = (sp, src, cls = 'sp', shiny, big) => {
+  const u = spriteUrl(sp, src, shiny, big);
   return `<img class="${cls}" src="${esc(u.src)}" data-fb="${esc(u.fb)}" alt="" loading="lazy" decoding="async">`;
 };
 const tyIcon = (t, size = 20) => `<img src="${typeIcon(t)}" width="${size}" height="${size}" alt="${TYPE_ES[t]}" loading="lazy">`;
@@ -52,12 +53,12 @@ const moves = (r) => `${esc(C.move(r.f).n)} · ${esc(C.move(r.c).n)}`;
 function tile(sp, o) {
   const mega = /^Mega /.test(sp.n); // «Mega» va de etiqueta para que el nombre quepa
   const tag = (mega ? 'Mega' : '') + (o.tag || '');
-  return `<a class="tile" href="${o.href}" style="--tc:${TYPE_COLOR[o.type || sp.t[0]]}"${o.boss ? ` data-boss="${o.boss}"` : ''}>${sprite(sp, o.img, 'sp', o.shiny)}${tag ? `<span class="tg">${tag}</span>` : ''}<span class="r"${o.chip == null ? ' hidden' : ''}>${o.chip ?? ''}</span><span class="m"><b>${esc(mega ? sp.n.slice(5) : sp.n)}</b>${o.sub ? `<span>${o.sub}</span>` : ''}</span></a>`;
+  return `<a class="tile${o.shiny ? ' shiny' : ''}" href="${o.href}" style="--tc:${TYPE_COLOR[o.type || sp.t[0]]}"${o.boss ? ` data-boss="${o.boss}"` : ''}>${sprite(sp, o.img, 'sp', o.shiny, true)}${tag ? `<span class="tg">${tag}</span>` : ''}<span class="r"${o.chip == null ? ' hidden' : ''}>${o.chip ?? ''}</span><span class="m"><b>${esc(mega ? sp.n.slice(5) : sp.n)}</b>${o.sub ? `<span>${o.sub}</span>` : ''}</span></a>`;
 }
 // La puntuación de tu equipo contra cada jefe se calcula después de pintar (ver fillScores).
 const bossTile = (b) => tile(b.sp, { href: `#j/${bossKey(b)}`, img: b.img, tag: (b.tier === 'mega' ? '' : tierTag(b.tier)) + (b.shadow ? DARK : ''), boss: S.mons.length ? bossKey(b) : '', sub: `Débil a ${C.weaknesses(b.sp.t).slice(0, 2).map((w) => tyIcon(w.t, 16)).join('')}` });
 // Fila de la pestaña Incursiones: el jefe, a qué es débil y las caras de tu equipo (o de los mejores del juego), que se rellenan después.
-const bossRow = (b) => `<a class="brow" href="#j/${bossKey(b)}" data-boss="${bossKey(b)}" style="--tc:${TYPE_COLOR[b.sp.t[0]]}"><span class="ps">${sprite(b.sp, b.img)}</span>
+const bossRow = (b) => `<a class="brow" href="#j/${bossKey(b)}" data-boss="${bossKey(b)}" style="--tc:${TYPE_COLOR[b.sp.t[0]]}"><span class="ps">${sprite(b.sp, b.img, 'sp', false, true)}</span>
   <span class="bi"><b>${esc(b.sp.n)}${b.shadow ? ` oscuro · ${tierTag(b.tier)}` : ''}</b><span class="ws">Débil a ${C.weaknesses(b.sp.t).slice(0, 5).map((w) => tyIcon(w.t, 18)).join('')}</span><span class="tm"></span></span><span class="r" hidden></span></a>`;
 function teamTile(r, ref) {
   const i = r.m ? monIndex().get(r.m) : null;
@@ -68,13 +69,22 @@ const upSub = (x) => `PC ${fmtN(x.m.cp)} · nv ${String(x.target).replace('.', '
 // Cada uno de los tuyos sale como es: el variocolor con su imagen y su marca, y el de fondo especial con la suya. Así no se confunden dos iguales.
 const monTile = (m, o) => tile(o.sp || C.species(m.sp), { href: `#p/${monIndex().get(m)}`, shiny: m.shiny, tag: (m.sh ? DARK : '') + (m.shiny ? mark('sparkles', 'Variocolor') : '') + (m.lu ? mark('clover', 'Con suerte') : '') + (m.bg ? mark('image', 'Fondo especial') : ''), ...o });
 
+// El tiempo que le queda a un evento en directo: un anillo que se vacía, con la cifra dentro. Con `label` se lee en voz alta (si el texto de al lado no lo dice ya).
+function ring(e, now, label) {
+  if (!(e.start && e.end) || !isLive(e, now)) return '';
+  const rem = 1 - progress(e, now);
+  const [n, u] = span(e.end - now).split(' ');
+  return `<span class="rg${rem < 0.15 ? ' low' : ''}" style="--rem:${rem.toFixed(3)}" ${label ? `role="img" aria-label="Quedan ${n} ${u}"` : 'aria-hidden="true"'}><b>${n}</b><small>${u}</small></span>`;
+}
+// `gl` es el mismo arte, desenfocado detrás de la tarjeta: su luz de alrededor.
 function card(e, now) {
   const live = isLive(e, now);
   const f = faces(e).slice(0, 3);
-  return `<a class="card" href="#e/${esc(e.id)}">${e.img ? `<img class="art" src="${esc(e.img)}" alt="" loading="lazy" decoding="async">` : ''}
+  const art = (cls) => (e.img ? `<img class="${cls}" src="${esc(e.img)}" alt="" loading="lazy" decoding="async">` : '');
+  return `<a class="card" href="#e/${esc(e.id)}">${art('gl')}<span class="cv">${art('art')}
     <span class="top">${live ? '<b class="live">En directo</b>' : `<span class="cat">${kind(e)}</span>`}${f.length ? `<span class="faces">${f.map((x) => sprite(x.sp, x.img)).join('')}</span>` : ''}</span>
     <span class="bt"><b>${esc(title(e))}</b><span>${live ? `${kind(e)} · ${e.end ? `quedan ${span(e.end - now)}` : 'en curso'}` : esc(startText(e))}</span></span>
-    ${live && e.start && e.end ? `<span class="pg"><i style="--p:${progress(e, now).toFixed(3)}"></i></span>` : ''}</a>`;
+    ${ring(e, now)}</span></a>`;
 }
 
 // ---------- Instalar ----------
@@ -101,12 +111,13 @@ function hoy(now) {
   const shiny = faces(e).some((x) => x.shiny) || boss?.shiny;
   const face = faces(e)[0];
   // Sin arte del evento, la cabecera la ocupa su protagonista sobre el color de su tipo.
-  let h = `<header class="hero"${face ? ` style="--tc:${TYPE_COLOR[face.sp.t[0]]}"` : ''}>${e.img ? `<img class="art" src="${esc(e.img)}" alt="">` : face ? sprite(face.sp, face.img, 'art lone') : ''}
+  const rg = live ? ring(e, now, true) : '';
+  // `amb`: el arte del evento, desenfocado detrás de todo; de ahí sale la luz de la pantalla.
+  let h = `${e.img ? `<div class="amb" aria-hidden="true"><img src="${esc(e.img)}" alt=""></div>` : ''}<header class="hero"${face ? ` style="--tc:${TYPE_COLOR[face.sp.t[0]]}"` : ''}>${e.img ? `<img class="art" src="${esc(e.img)}" alt="">` : face ? sprite(face.sp, face.img, 'art lone', false, true) : ''}
     <div class="top"><span class="brand">Agenda GO</span><button class="ib" type="button" data-refresh aria-label="Actualizar">${ico('refresh')}</button></div>
-    <div class="hx"><p class="on">${live ? `<b class="live">En directo</b>${e.end ? ` quedan ${span(e.end - now)}` : ''}` : `<b class="soon">Próximo</b> empieza en ${span(e.start - now)}`}</p>
-      <h1${t.length > 14 ? ' class="long"' : ''}>${esc(t)}</h1><p class="kd">${kind(e)}${shiny ? ' · shiny posible' : ''}</p>
-      <div class="cta">${boss ? `<a class="btn p" href="#j/${bossKey(boss)}">${info ? `Tu equipo · ${info.score} %` : 'Mejores atacantes'}</a>` : ''}<a class="btn${boss ? '' : ' p'}" href="#e/${esc(e.id)}">${boss ? 'Detalles' : 'Ver evento'}</a></div></div>
-    ${live && e.start && e.end ? `<span class="pg"><i style="--p:${progress(e, now).toFixed(3)}"></i></span>` : ''}</header>`;
+    <div class="hx"><p class="on">${live ? `<b class="live">En directo</b>${!rg && e.end ? ` quedan ${span(e.end - now)}` : ''}` : `<b class="soon">Próximo</b> empieza en ${span(e.start - now)}`}</p>
+      <div class="ht"><div><h1${t.length > 14 ? ' class="long"' : ''}>${esc(t)}</h1><p class="kd">${kind(e)}${shiny ? ' · shiny posible' : ''}</p></div>${rg}</div>
+      <div class="cta">${boss ? `<a class="btn p" href="#j/${bossKey(boss)}">${info ? `Tu equipo · ${info.score} %` : 'Mejores atacantes'}</a>` : ''}<a class="btn${boss ? '' : ' p'}" href="#e/${esc(e.id)}">${boss ? 'Detalles' : 'Ver evento'}</a></div></div></header>`;
 
   if (S.raids.length) h += sec('Jefes ahora', rail(S.raids.map(bossTile), true), `<a href="#incursiones">${S.raids.length} ${ico('chevron')}</a>`);
   if (info?.team.length) h += sec(`Tu equipo contra ${esc(boss.sp.n)}`, rail(info.team.map((r) => teamTile(r, info.ref))), `<span>${info.score} %</span>`);
@@ -246,7 +257,7 @@ function allGrid() {
 
 function coleccion() {
   if (!S.mons.length)
-    return `<div class="onb"><div class="fan" aria-hidden="true">${['kyogre', 'rayquaza', 'mewtwo'].map((id) => C.species(id)).filter(Boolean).map((sp) => `<span class="tile" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp)}</span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
+    return `<div class="onb"><div class="fan" aria-hidden="true">${['kyogre', 'rayquaza', 'mewtwo'].map((id) => C.species(id)).filter(Boolean).map((sp) => `<span class="tile" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'sp', false, true)}</span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
       ${window.Android ? scanBtn('Escanear mis Pokémon') : ''}${fileBtn('Importar de Poke Genie', window.Android ? '' : ' p')}
       <button class="btn" type="button" data-demo>Probar con un ejemplo</button>${how}</div>${credits}`;
   const a = analysis();
@@ -270,7 +281,7 @@ function coleccion() {
     const best = a.pvpBest[lg.cap].slice(0, 10);
     if (best.length) h += sec(lg.n, rail(best.map((x) => monTile(x.m, { sp: x.u.sp, chip: `nº ${x.u.rank}`, sub: `IV al ${x.fit.pct.toFixed(0)} %` }))), `<span>${best.length}</span>`);
   }
-  h += sec('Todos', `<div class="tools"><label class="field">${ico('search')}<input id="cq" type="search" placeholder="Buscar en tu colección" autocomplete="off" value="${esc(ui.q)}" aria-label="Buscar en tu colección"></label>
+  h += sec('Todos', `<div class="tools"><label class="field">${ico('search')}<input id="cq" type="search" placeholder="Buscar" autocomplete="off" value="${esc(ui.q)}" aria-label="Buscar en tu colección"></label>
     <select id="sort" aria-label="Ordenar">${[['cp', 'PC'], ['iv', 'IV'], ['name', 'Nombre']].map(([v, n]) => `<option value="${v}"${v === ui.sort ? ' selected' : ''}>${n}</option>`).join('')}</select></div><div id="all">${allGrid()}</div>`);
   return `${h}<div class="acts">${window.Android ? fileBtn('Importar de Poke Genie') : ''}<button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
 }
@@ -332,7 +343,7 @@ function bossPage(id, flags = '') {
   const shadow = flags.includes('s');
   const tier = +flags.replace(/\D/g, '') || undefined;
   const fd = S.raids.find((b) => b.sp === sp && b.shadow === shadow);
-  return `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, fd?.img, 'big')}
+  return `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, fd?.img, 'big', false, true)}
     <h1>${esc(sp.n)}${shadow ? ' oscuro' : ''}</h1><p class="meta">${typeChips(sp)}${fd ? `<span class="tag">${tierTag(fd.tier)}</span>` : ''}${fd?.shiny ? '<span class="tag">Shiny posible</span>' : ''}</p></header>
     ${fd?.cp ? `<div class="kv"><div><b>${fmtN(fd.cp)}</b><span>PC con IV perfectos</span></div><div><b>${fmtN(fd.cpBoost)}</b><span>con clima a favor</span></div></div>` : ''}${bossBody(sp, tier, shadow)}`;
 }
@@ -341,7 +352,7 @@ function speciesPage(id, flags = '') {
   const sp = C.species(id);
   if (!sp) return null;
   const shadow = flags.includes('s');
-  return `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big')}<h1>${esc(sp.n)}${shadow ? ' oscuro' : ''}</h1><p class="meta">${typeChips(sp)}</p></header>
+  return `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big', false, true)}<h1>${esc(sp.n)}${shadow ? ' oscuro' : ''}</h1><p class="meta">${typeChips(sp)}</p></header>
     <div class="kv"><div><b>${fmtN(sp.sd)}</b><span>polvos por captura</span></div>${sp.cd ? `<div><b>${sp.cd}</b><span>caramelos para evolucionar</span></div>` : ''}</div>
     ${sec('Para qué sirve', ratings(sp, C.usefulness(sp, shadow)) + owned(sp, shadow))}`;
 }
@@ -357,7 +368,7 @@ function monPage(i) {
   const why = { transfer: () => esc(v.row.why), power: () => `${goal(v.row.k)} · ${fmtN(v.row.dust)} polvos hasta nivel ${v.row.target}${v.row.target > 40 ? ' (caramelos XL)' : ''}`, evolve: () => `A ${esc(v.row.to.n)}${v.row.candy ? ` por ${v.row.candy} caramelos` : ''}: ${goal(v.row.k)}`, keep: () => 'Nada que hacer con él ahora.' }[v.kind]();
   const bar = (n, val) => `<span>${n}</span><i style="--p:${val / 15}"></i><b>${val}</b>`;
   const mv = [m.f, m.c1, m.c2].map((x) => x && C.move(x)).filter(Boolean);
-  let h = `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big', m.shiny)}<h1>${esc(sp.n)}</h1>
+  let h = `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big', m.shiny, true)}<h1>${esc(sp.n)}</h1>
     <p class="meta"><span class="tag strong">PC ${fmtN(m.cp)}</span><span class="tag">Nivel ${m.lvl}</span>${[m.sh && 'Oscuro', m.pu && 'Purificado', m.shiny && 'Variocolor', m.bg && 'Fondo especial', m.lu && 'Con suerte', m.fav && 'Favorito', m.date && `Capturado ${esc(m.date.split(' ').reverse().join('/'))}`].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('')}</p></header>
     <div class="vd ${v.kind}">${ico(v.kind)}<div><b>${VERDICT[v.kind]}</b><span>${why}</span></div></div>
     <div class="ivs"><div class="ivp"><b>${ivPct(m)}</b><span>% IV</span></div><div class="iv">${bar('Atq', m.a)}${bar('Def', m.d)}${bar('PS', m.s)}</div></div>`;
@@ -388,7 +399,7 @@ function eventPage(id) {
   const dust = (s) => fmtN(s.sp.sd * e.dustX);
   // Uno o dos protagonistas: cada uno con para qué sirve a la vista. Si son muchos, carátulas con los polvos.
   if (known.length && known.length <= 2)
-    h += sec(known.length > 1 ? 'Protagonistas' : 'Protagonista', known.map((s) => `<a class="brow" href="#s/${s.sp.id}/${s.shadow ? 's' : ''}" style="--tc:${TYPE_COLOR[s.sp.t[0]]}"><span class="ps">${sprite(s.sp, s.img)}</span>
+    h += sec(known.length > 1 ? 'Protagonistas' : 'Protagonista', known.map((s) => `<a class="brow" href="#s/${s.sp.id}/${s.shadow ? 's' : ''}" style="--tc:${TYPE_COLOR[s.sp.t[0]]}"><span class="ps">${sprite(s.sp, s.img, 'sp', false, true)}</span>
       <span class="bi"><b>${esc(s.sp.n)}${s.shadow ? ' oscuro' : ''}</b><span class="ws">${dust(s)} polvos por captura${s.shiny ? ' · shiny posible' : ''}</span>${ratings(s.sp, C.usefulness(s.sp, s.shadow))}</span></a>`).join(''));
   else if (known.length)
     h += sec('Protagonistas', rail(known.map((s) => {
@@ -470,6 +481,28 @@ function render() {
   const cur = $(".tp [aria-pressed=\"true\"]", view); // el tipo elegido, a la vista
   if (cur) cur.parentElement.scrollLeft = cur.offsetLeft - 160;
 }
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const smooth = () => !!document.startViewTransition && !calm.matches;
+let vtN = 0;
+// Cambia la pantalla con la transición del navegador, si la tiene. `kind` elige el movimiento (ver «Al cambiar de pantalla» en style.css).
+function vt(kind, change) {
+  if (!smooth()) { change(); return Promise.resolve(); }
+  const root = document.documentElement;
+  const n = ++vtN;
+  root.dataset.vt = kind;
+  const t = document.startViewTransition(change);
+  t.ready.catch(() => {});
+  return t.finished.catch(() => {}).then(() => { if (n === vtN) delete root.dataset.vt; });
+}
+let tap = null; // el último enlace tocado y cuándo: su imagen es la que vuela hasta la cabecera de la ficha
+let tapAt = 0;
+let origin = null; // la pieza de la pantalla desde la que se abrió la ficha: al cerrar, la imagen vuelve a ella
+// La imagen de una carátula, fila o tarjeta, y el nombre con que el navegador la empareja con la de la ficha.
+function flyer(el) {
+  if (!el?.isConnected) return null;
+  const img = el.closest('.hero') ? $('.hero .art', view) : $('.art, .sp', el);
+  return img ? { img, name: img.classList.contains('art') ? 'art' : 'mon' } : null;
+}
 let opener = null; // lo que tenía el foco al abrir la ficha, para devolvérselo al cerrar
 const behind = (off) => { view.inert = $('#tabs').inert = off; };
 function showDetail(html) {
@@ -485,8 +518,10 @@ function showDetail(html) {
   }
   detail.scrollTop = 0;
   detail.classList.remove('in');
-  void detail.offsetWidth; // reinicia la animación de entrada
-  detail.classList.add('in');
+  if (!smooth()) { // sin transición del navegador, la ficha sube con su propia animación
+    void detail.offsetWidth;
+    detail.classList.add('in');
+  }
   $('.back', detail)?.focus({ preventScroll: true });
 }
 function hideDetail() {
@@ -502,20 +537,35 @@ function route() {
   const page = { e: eventPage, j: bossPage, p: (i) => monPage(+i), s: speciesPage, x: scanPage }[head];
   if (page) {
     const html = page(a, b);
-    if (html) return showDetail(html);
+    if (html) {
+      const fly = performance.now() - tapAt < 800 ? flyer(tap) : null;
+      if (detail.hidden) origin = fly ? tap : null;
+      if (fly) {
+        for (const old of $$('.dh .big, .dh .bg', detail)) old.style.viewTransitionName = 'none'; // una ficha ya abierta cede el sitio a la imagen tocada
+        fly.img.style.viewTransitionName = fly.name;
+      }
+      vt('open', () => { if (fly) fly.img.style.viewTransitionName = ''; showDetail(html); });
+      return;
+    }
     if (!S.t) return; // el calendario aún no ha llegado: se reintenta al pintarlo
     return location.replace(`#${tab}`);
   }
-  hideDetail();
   const next = TABS[head] ? head : 'hoy';
-  if (next !== tab || !view.firstChild) {
-    scrolls[tab] = scrollY;
-    tab = next;
-    const swap = () => { render(); scrollTo(0, scrolls[tab] || 0); };
-    if (view.firstChild && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(swap).ready.catch(() => {});
-    else swap();
-  }
+  const order = Object.keys(TABS);
+  const closing = !detail.hidden;
+  const change = next !== tab || !view.firstChild;
+  const kind = closing ? 'close' : order.indexOf(next) > order.indexOf(tab) ? 'fwd' : 'back';
+  const fly = closing && !change ? flyer(origin) : null;
+  if (change) { scrolls[tab] = scrollY; tab = next; }
+  const swap = () => {
+    hideDetail();
+    if (fly) fly.img.style.viewTransitionName = fly.name;
+    if (change) { render(); scrollTo(0, scrolls[tab] || 0); }
+  };
+  if ((closing || change) && view.firstChild) vt(kind, swap).then(() => { if (fly) fly.img.style.viewTransitionName = ''; });
+  else swap();
   for (const el of $$('#tabs a')) el.dataset.tab === tab ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current');
+  $('#tabs').style.setProperty('--i', order.indexOf(tab)); // la marca de la pestaña elegida se desliza hasta ella
 }
 const goBack = () => (hops > 0 ? history.back() : (location.hash = `#${tab}`));
 
@@ -556,11 +606,18 @@ function onClick(ev) {
   const t = ev.target;
   const hit = (s) => t.closest(s);
   let el;
+  if ((el = hit('a[href^="#"]'))) { tap = el; tapAt = performance.now(); }
+  // Repinta sin que las filas de filtros pierdan su desplazamiento.
+  const redraw = () => vt('in', () => {
+    const keep = ['.chips', '.tp'].map((s) => [s, $(s, view)?.scrollLeft]);
+    render();
+    for (const [s, x] of keep) if (x != null && $(s, view)) $(s, view).scrollLeft = x;
+  });
   if (hit('[data-back]') || t.id === 'scrim') goBack();
   else if ((el = hit('[data-refresh]'))) { el.classList.add('spin'); refresh(repaint); }
-  else if ((el = hit('[data-f]'))) { ui.filter = el.dataset.f; store.set('ago.filter', ui.filter); render(); }
-  else if ((el = hit('[data-seg]'))) { ui.seg = el.dataset.seg; ui.lim = 0; render(); }
-  else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; const x = $('.tp', view).scrollLeft; render(); $('.tp', view).scrollLeft = x; }
+  else if ((el = hit('[data-f]'))) { ui.filter = el.dataset.f; store.set('ago.filter', ui.filter); redraw(); }
+  else if ((el = hit('[data-seg]'))) { ui.seg = el.dataset.seg; ui.lim = 0; redraw(); }
+  else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; redraw(); }
   else if ((el = hit('[data-more]'))) { ui[el.dataset.more] += 60; if (el.dataset.more === 'limAll') $('#all').innerHTML = allGrid(); else render(); }
   else if (hit('[data-scan]')) location.hash = '#x';
   else if (hit('[data-scan-go]')) {
@@ -604,6 +661,23 @@ async function boot() {
     else if (t.id === 'sort') { ui.sort = t.value; $('#all').innerHTML = allGrid(); }
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !detail.hidden) goBack(); });
+  // Al tocar, la pieza se hunde hacia el dedo y se enciende; los botones sueltan además una onda desde el punto de contacto.
+  document.addEventListener('pointerdown', (ev) => {
+    const el = ev.target.closest?.('.btn, .tile, .card, .brow, .chip, .promo, .row, .seg button, .tp button, #tabs a, .ib, .back');
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = (ev.clientX - r.left) / r.width;
+    const y = (ev.clientY - r.top) / r.height;
+    el.style.setProperty('--px', `${(x * 100).toFixed(1)}%`);
+    el.style.setProperty('--py', `${(y * 100).toFixed(1)}%`);
+    el.style.setProperty('--ry', `${((x - 0.5) * 16).toFixed(1)}deg`);
+    el.style.setProperty('--rx', `${((0.5 - y) * 16).toFixed(1)}deg`);
+    el.classList.add('pr');
+    if (el.classList.contains('btn')) { el.classList.remove('rp'); void el.offsetWidth; el.classList.add('rp'); }
+    const off = () => { el.classList.remove('pr'); removeEventListener('pointerup', off, true); removeEventListener('pointercancel', off, true); };
+    addEventListener('pointerup', off, true);
+    addEventListener('pointercancel', off, true);
+  }, { passive: true });
   // Un icono que no existe pasa al siguiente repuesto y, si no queda ninguno, se oculta.
   document.addEventListener('error', (ev) => {
     const img = ev.target;

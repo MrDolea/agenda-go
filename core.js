@@ -25,12 +25,15 @@ const FORM_ICON = [['mega_x', 'MEGA_X'], ['mega_y', 'MEGA_Y'], ['mega', 'MEGA'],
 // Icono de una especie y sus repuestos. Primero el de los archivos del juego, que viene recortado al contorno (el del calendario trae mucho margen
 // y los Pokémon pequeños se ven diminutos), siempre que la forma sea segura; después el del calendario, LeekDuck (megas nuevas) y la especie base.
 // `shiny`: la imagen del variocolor, si el juego la tiene; si no, cae a la normal.
-export function spriteUrl(sp, src, shiny) {
+const HOME = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/';
+// `big`: para carátulas y fichas, donde el icono del juego (256 px) se queda corto, va primero el render grande; el icono queda de repuesto.
+export function spriteUrl(sp, src, shiny, big) {
   const base = `${ASSETS}Pokemon/Addressable%20Assets/pm${sp.dex}.icon.png`;
   const form = FORM_ICON.find(([k]) => sp.id.endsWith('_' + k));
   // Las formas sin icono conocido (Origen, Tótem…) llevan paréntesis en el nombre inglés: para esas manda la imagen del calendario.
   const own = form ? base.replace('.icon', `.f${form[1]}.icon`) : !sp.en.includes('(') && base;
-  const chain = [...new Set([shiny && own && own.replace('.icon', '.s.icon'), own, safeUrl(src), form && `https://cdn.leekduck.com/assets/img/pokemon_icons/pm${sp.dex}.f${form[1]}.icon.png`, base].filter(Boolean))];
+  const home = big && (sp.h ?? sp.dex);
+  const chain = [...new Set([home && shiny && `${HOME}shiny/${home}.png`, home && `${HOME}${home}.png`, shiny && own && own.replace('.icon', '.s.icon'), own, safeUrl(src), form && `https://cdn.leekduck.com/assets/img/pokemon_icons/pm${sp.dex}.f${form[1]}.icon.png`, base].filter(Boolean))];
   return { src: chain[0], fb: chain.slice(1).join(' ') };
 }
 
