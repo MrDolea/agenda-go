@@ -51,7 +51,10 @@ Schibsted Grotesk 500/600/800. Titulares apretados (interlineado 1 y tracking ne
 ## Layout
 
 Una columna de 560 px como máximo, 18 px de margen, 46 px entre secciones. Las filas que se deslizan dejan 50 px arriba y abajo
-para la luz de lo que llevan y la funden en los bordes con una máscara: así nunca se corta en seco.
+para la luz de lo que llevan, y esa luz se dimensiona para caber entera en ese hueco: así nunca se corta en seco.
+
+Cinco pestañas: Hoy (jefes de ahora, eventos en curso y próximos, nada más), Eventos, Incursiones, Colección (escanear arriba
+y todos tus Pokémon, por PC, con orden y filtros) y Gestión (transferir, subir, evolucionar, mejores por tipo y por liga).
 
 ## Elevation & Depth
 
@@ -60,24 +63,31 @@ La profundidad es luz, no sombra gris:
 - **Halo de tipo**: `0 0 28px -6px` del color del tipo, alrededor de la carátula.
 - **Halo de arte**: la tarjeta de evento lleva detrás su propio arte desenfocado (`.gl`); Hoy, el del evento principal (`.amb`).
 - **Halo de marca**: `0 0 26px -6px var(--halo)` en lo que lleva el degradado.
-- **Vidrio**: pestañas, etiquetas sobre arte y el anillo, con desenfoque del fondo.
+- **Sin desenfoque del fondo**: pestañas, etiquetas sobre arte y el anillo son superficies oscuras casi opacas. El desenfoque
+  en vivo (`backdrop-filter`) frenaba el móvil y no se usa.
 
 ## Components
 
-- **Botón**: píldora de 50–54 px. Principal, degradado de marca con brillo que lo cruza; secundario, superficie translúcida.
+- **Botón**: píldora de 50–54 px. Principal, degradado de marca con un brillo que lo cruza una vez al aparecer; secundario, superficie translúcida.
 - **Anillo de tiempo** (`.rg`): lo que le queda a un evento en directo, como arco que se vacía con la cifra dentro. Sustituye a la barra roja.
-- **Carátula** (`.tile`): 4:5, radio 24 px; el Pokémon (render grande) asoma por arriba y flota; el variocolor lleva un destello.
-- **Tarjeta de evento** (`.card`): 16:10, radio 26 px, arte a sangre, etiqueta de vidrio, anillo abajo a la derecha.
-- **Fila de jefe** (`.brow`): luz del tipo desde la izquierda, jefe grande y tu equipo debajo.
-- **Selector de Colección** (`.seg`): una cápsula con tres opciones; la elegida lleva el degradado y se desliza de una a otra.
-- **Pestañas**: cápsula flotante de vidrio; la marca de la pestaña elegida se desliza.
-- **Ficha**: el Pokémon a 240 px flota sobre un foco del color de su tipo; datos en paneles translúcidos.
+- **Carátula** (`.tile`): 4:5, radio 24 px; el Pokémon (render grande) asoma por arriba; el variocolor lleva un destello fijo.
+- **Tarjeta de evento** (`.card`): 16:10, radio 26 px, arte a sangre, etiqueta oscura, anillo abajo a la derecha.
+- **Fila de jefe** (`.brow`): luz del tipo desde la izquierda, jefe grande, la valoración de tu equipo y sus caras debajo.
+- **Valoración del equipo** (`.lv` + texto): cuatro barras de menos a más y dos palabras («Equipo top», «fuerte», «justo»,
+  «flojo»). Sustituye al porcentaje junto a cada jefe; el porcentaje queda solo para cada Pokémon dentro de la ficha del jefe.
+- **Selector de Gestión** (`.seg`): una cápsula con tres opciones; la elegida lleva el degradado.
+- **Pestañas**: cápsula flotante oscura; la marca de la pestaña elegida se desliza de casilla en casilla.
+- **Ficha de un Pokémon tuyo**: él a 240 px sobre un foco del color de su tipo, nombre y etiquetas centrados, una banda con
+  PC, nivel e IV, qué hacer con él y un panel (`.pn`) por tema: IV, ataques, para qué sirve, coste, PvP, evoluciones.
 
 ## Motion
 
 - **Al tocar**: la pieza se hunde hacia el dedo y se enciende; los botones sueltan una onda desde el punto de contacto.
-- **Al deslizar**: lo que entra sube y se enfoca; en las filas, lo que asoma crece; el arte de Hoy se queda atrás; la cabecera se recoge.
-- **Al cambiar de pantalla**: las pestañas se van hacia su lado; al abrir una ficha, la imagen tocada vuela hasta la cabecera; lo elegido se desliza a su sitio.
+- **Al deslizar**: cada bloque que entra en pantalla sube y aparece, una sola vez.
+- **Al cambiar de pantalla**: la marca de la pestaña se mueve en el acto y la pantalla nueva entra desde su lado; una ficha sube al abrirse.
+- **La fluidez manda**: solo se animan opacidad y posición, que el móvil mueve sin volver a pintar. Nada de animaciones sin fin
+  en listas, de transiciones de página completa, de máscaras sobre lo que se desliza ni de efectos ligados al desplazamiento.
+  Solo flota el Pokémon grande de una ficha.
 - Todo es mejora progresiva y se apaga con `prefers-reduced-motion`.
 
 ## Do's and Don'ts

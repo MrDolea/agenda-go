@@ -58,6 +58,9 @@ assert(team.filter((r) => r.isMega).length <= 1 && mega);
 assert.equal(C.move(team[0].c).t, 'rock');
 assert(new Set(team.map((r) => r.m)).size === 6, 'sin repetir Pokémon');
 assert(evolve.some((r) => r.evo.sp.id === 'rampardos'));
+// Con miles de Pokémon flojos alrededor (los que el cálculo descarta sin mirar) el equipo es el mismo.
+const crowd = Array.from({ length: 3000 }, (_, i) => ({ ...mons[i % mons.length], lvl: 1 + (i % 10), cp: 10 + i }));
+assert.deepEqual(C.raidTeam(boss, [...crowd, ...mons]).team.map((r) => [r.m, r.er]), team.map((r) => [r.m, r.er]));
 
 // Mejores por tipo: solo entran los que atacan con un cargado de ese tipo, megas y evoluciones incluidas
 for (const type of C.TYPES) {

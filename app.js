@@ -1,17 +1,18 @@
-// Pantallas de Agenda GO: cuatro pestañas y las fichas que se abren sobre ellas. Datos y estado en core.js.
+// Pantallas de Agenda GO: cinco pestañas y las fichas que se abren sobre ellas. Datos y estado en core.js.
 import { C, S, esc, fmtN, fmtK, store, TYPE_ES, TYPE_COLOR, typeIcon, spriteUrl, CATS, WHAT, TIPS, bonusParts, faces, title, kind, tierTag, bossKey, range, startText, span, isLive, isOpen, progress, weight, featured, longDay, dayKey, refresh, analysis, monIndex, setMons, addScans, wipe, dropUnknown, pct, bossInfo, typeInfo, verdict } from './core.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = $('#view');
 const detail = $('#detail');
-const ui = { filter: store.get('ago.filter', 'all'), seg: 'power', type: '', q: '', sort: 'cp', lim: 0, limAll: 30 }; // lim 0: la limpieza va en una fila; al pedir más pasa a cuadrícula
+const ui = { filter: store.get('ago.filter', 'all'), seg: 'power', type: '', q: '', sort: 'cp', ctype: '', flags: [], lim: 0, limAll: 30 }; // lim 0: la limpieza va en una fila; al pedir más pasa a cuadrícula
 
 const PATHS = {
   hoy: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>',
   eventos: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   incursiones: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   coleccion: '<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>',
+  gestion: '<path d="M4 6h9M19 6h1M4 12h1M11 12h9M4 18h7M17 18h3"/><circle cx="16" cy="6" r="2.5"/><circle cx="8" cy="12" r="2.5"/><circle cx="14" cy="18" r="2.5"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   back: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -45,9 +46,14 @@ const sprite = (sp, src, cls = 'sp', shiny, big) => {
 const tyIcon = (t, size = 20) => `<img src="${typeIcon(t)}" width="${size}" height="${size}" alt="${TYPE_ES[t]}" loading="lazy">`;
 const typeChips = (sp) => sp.t.map((t) => `<span class="ty">${tyIcon(t)}${TYPE_ES[t]}</span>`).join('');
 const sec = (h, body, side = '') => `<section class="sec"><div class="sl"><h2>${h}</h2>${side}</div>${body}</section>`;
-const rail = (items, fx) => `<div class="rail${fx ? ' fx' : ''}">${items.join('')}</div>`;
+const rail = (items) => `<div class="rail">${items.join('')}</div>`;
 const tips = (list) => `<ul class="tips">${list.map(([i, t]) => `<li>${ico(i)}<span>${t}</span></li>`).join('')}</ul>`;
 const moves = (r) => `${esc(C.move(r.f).n)} · ${esc(C.move(r.c).n)}`;
+// Lo fuerte que es tu equipo contra un jefe, dicho con dos palabras y un medidor de cuatro barras en vez de un porcentaje.
+// La nota es la media de los seis frente al mejor atacante posible: con 80 se va sobrado y por debajo de 50 se sufre.
+const RANK = [[80, 4, 'top'], [65, 3, 'fuerte'], [50, 2, 'justo'], [0, 1, 'flojo']];
+const rank = (score) => RANK.find(([min]) => score >= min);
+const teamRank = (score) => `<i class="lv l${rank(score)[1]}"></i>Equipo ${rank(score)[2]}`;
 
 // ---------- Carátulas ----------
 function tile(sp, o) {
@@ -55,11 +61,11 @@ function tile(sp, o) {
   const tag = (mega ? 'Mega' : '') + (o.tag || '');
   return `<a class="tile${o.shiny ? ' shiny' : ''}" href="${o.href}" style="--tc:${TYPE_COLOR[o.type || sp.t[0]]}"${o.boss ? ` data-boss="${o.boss}"` : ''}>${sprite(sp, o.img, 'sp', o.shiny, true)}${tag ? `<span class="tg">${tag}</span>` : ''}<span class="r"${o.chip == null ? ' hidden' : ''}>${o.chip ?? ''}</span><span class="m"><b>${esc(mega ? sp.n.slice(5) : sp.n)}</b>${o.sub ? `<span>${o.sub}</span>` : ''}</span></a>`;
 }
-// La puntuación de tu equipo contra cada jefe se calcula después de pintar (ver fillScores).
-const bossTile = (b) => tile(b.sp, { href: `#j/${bossKey(b)}`, img: b.img, tag: (b.tier === 'mega' ? '' : tierTag(b.tier)) + (b.shadow ? DARK : ''), boss: S.mons.length ? bossKey(b) : '', sub: `Débil a ${C.weaknesses(b.sp.t).slice(0, 2).map((w) => tyIcon(w.t, 16)).join('')}` });
-// Fila de la pestaña Incursiones: el jefe, a qué es débil y las caras de tu equipo (o de los mejores del juego), que se rellenan después.
+// Lo fuerte que es tu equipo contra cada jefe se calcula después de pintar (ver fillScores) y va en la línea de abajo.
+const bossTile = (b) => tile(b.sp, { href: `#j/${bossKey(b)}`, img: b.img, tag: (b.tier === 'mega' ? '' : tierTag(b.tier)) + (b.shadow ? DARK : ''), boss: S.mons.length ? bossKey(b) : '', sub: S.mons.length ? '&nbsp;' : `Débil a ${C.weaknesses(b.sp.t).slice(0, 2).map((w) => tyIcon(w.t, 16)).join('')}` });
+// Fila de la pestaña Incursiones: el jefe, lo fuerte que es tu equipo, a qué es débil y las caras de ese equipo (o de los mejores del juego), que se rellenan después.
 const bossRow = (b) => `<a class="brow" href="#j/${bossKey(b)}" data-boss="${bossKey(b)}" style="--tc:${TYPE_COLOR[b.sp.t[0]]}"><span class="ps">${sprite(b.sp, b.img, 'sp', false, true)}</span>
-  <span class="bi"><b>${esc(b.sp.n)}${b.shadow ? ` oscuro · ${tierTag(b.tier)}` : ''}</b><span class="ws">Débil a ${C.weaknesses(b.sp.t).slice(0, 5).map((w) => tyIcon(w.t, 18)).join('')}</span><span class="tm"></span></span><span class="r" hidden></span></a>`;
+  <span class="bi"><b>${esc(b.sp.n)}${b.shadow ? ' oscuro' : ''}</b>${S.mons.length ? '<span class="tr"></span>' : ''}<span class="ws">Débil a ${C.weaknesses(b.sp.t).slice(0, 5).map((w) => tyIcon(w.t, 18)).join('')}</span><span class="tm"></span></span></a>`;
 function teamTile(r, ref) {
   const i = r.m ? monIndex().get(r.m) : null;
   const dark = r.m ? r.m.sh : r.sh;
@@ -106,7 +112,6 @@ function hoy(now) {
   if (!e) return S.offline ? failed : skeleton;
   const live = isLive(e, now);
   const boss = bossOf(e);
-  const info = boss && S.mons.length ? bossInfo(boss.sp, boss.tier === 'mega' ? undefined : boss.tier) : null;
   const t = title(e);
   const shiny = faces(e).some((x) => x.shiny) || boss?.shiny;
   const face = faces(e)[0];
@@ -117,27 +122,24 @@ function hoy(now) {
     <div class="top"><span class="brand">Agenda GO</span><button class="ib" type="button" data-refresh aria-label="Actualizar">${ico('refresh')}</button></div>
     <div class="hx"><p class="on">${live ? `<b class="live">En directo</b>${!rg && e.end ? ` quedan ${span(e.end - now)}` : ''}` : `<b class="soon">Próximo</b> empieza en ${span(e.start - now)}`}</p>
       <div class="ht"><div><h1${t.length > 14 ? ' class="long"' : ''}>${esc(t)}</h1><p class="kd">${kind(e)}${shiny ? ' · shiny posible' : ''}</p></div>${rg}</div>
-      <div class="cta">${boss ? `<a class="btn p" href="#j/${bossKey(boss)}">${info ? `Tu equipo · ${info.score} %` : 'Mejores atacantes'}</a>` : ''}<a class="btn${boss ? '' : ' p'}" href="#e/${esc(e.id)}">${boss ? 'Detalles' : 'Ver evento'}</a></div></div></header>`;
+      <div class="cta">${boss ? `<a class="btn p" href="#j/${bossKey(boss)}"${S.mons.length ? ` data-boss="${bossKey(boss)}"` : ''}>${S.mons.length ? 'Tu equipo' : 'Mejores atacantes'}</a>` : ''}<a class="btn${boss ? '' : ' p'}" href="#e/${esc(e.id)}">${boss ? 'Detalles' : 'Ver evento'}</a></div></div></header>`;
 
-  if (S.raids.length) h += sec('Jefes ahora', rail(S.raids.map(bossTile), true), `<a href="#incursiones">${S.raids.length} ${ico('chevron')}</a>`);
-  if (info?.team.length) h += sec(`Tu equipo contra ${esc(boss.sp.n)}`, rail(info.team.map((r) => teamTile(r, info.ref))), `<span>${info.score} %</span>`);
+  // Solo tres cosas: los jefes de ahora, los eventos en curso y los que vienen.
+  if (S.raids.length) h += sec('Jefes ahora', rail(S.raids.map(bossTile)), `<a href="#incursiones">${S.raids.length} ${ico('chevron')}</a>`);
   const open = S.events.filter((x) => x !== e && isOpen(x, now));
   const others = open.filter((x) => isLive(x, now)).sort((a, b) => weight(b, now) - weight(a, now));
   const next = open.filter((x) => !isLive(x, now)).sort((a, b) => a.start - b.start).slice(0, 10);
   if (others.length) h += sec('En curso', rail(others.map((x) => card(x, now))), `<a href="#eventos">${others.length + (live ? 1 : 0)} ${ico('chevron')}</a>`);
   if (next.length) h += sec('Próximos', rail(next.map((x) => card(x, now))), `<a href="#eventos">Calendario ${ico('chevron')}</a>`);
-  if (S.mons.length) {
-    const up = analysis().power.slice(0, 12);
-    if (up.length) h += sec('Para subir', rail(up.map((x) => monTile(x.m, { sp: x.sp, chip: fmtK(x.dust), sub: upSub(x) }))), `<a href="#coleccion">${analysis().power.length} ${ico('chevron')}</a>`);
-  } else {
-    h += `<a class="promo" href="#coleccion"><b>Importa tu colección</b><span>Verás tu equipo contra cada jefe y qué subir.</span>${ico('chevron')}</a>`;
-  }
+  if (!S.mons.length) h += `<a class="promo" href="#coleccion"><b>Añade tu colección</b><span>Verás lo fuerte que es tu equipo contra cada jefe.</span>${ico('chevron')}</a>`;
   // Al pie no va nada, salvo el aviso de que lo que se ve es lo guardado. Los créditos están en Eventos y en Colección.
   return `${h}${installRow()}${S.offline ? '<p class="foot">Sin conexión · datos guardados</p>' : ''}`;
 }
 
 // ---------- Eventos ----------
+let later = null; // el resto del calendario: se pinta cuando la pantalla ya está a la vista (ver render)
 function eventos(now) {
+  later = null;
   if (!S.events.length) return `<div class="bar"><h1>Eventos</h1></div>${S.offline ? failed : skeleton}`;
   const open = S.events.filter((e) => isOpen(e, now));
   const chips = [{ id: 'all', n: 'Todos' }, ...CATS.filter((c) => open.some((e) => e.cat === c))];
@@ -148,18 +150,23 @@ function eventos(now) {
   let h = `<div class="bar"><h1>Eventos</h1><button class="ib" type="button" data-refresh aria-label="Actualizar">${ico('refresh')}</button></div>
     <div class="chips" role="group" aria-label="Filtrar por tipo">${chips.map((c) => `<button class="chip" type="button" data-f="${c.id}" aria-pressed="${c.id === ui.filter}">${c.n}</button>`).join('')}</div>`;
   if (live.length) h += sec('En curso', rail(live.map((e) => card(e, now))), `<span>${live.length}</span>`);
-  h += '<div class="list">';
-  let last = '';
-  for (const e of next) {
-    const key = dayKey(e.start);
-    if (key !== last) {
-      const days = Math.round((new Date(key) - new Date(dayKey(now))) / 864e5);
-      h += `<h2 class="day">${days === 0 ? 'Hoy' : days === 1 ? 'Mañana' : esc(longDay.format(e.start))}</h2>`;
-      last = key;
+  const rows = (items, last) => {
+    let s = '';
+    for (const e of items) {
+      const key = dayKey(e.start);
+      if (key !== last) {
+        const days = Math.round((new Date(key) - new Date(dayKey(now))) / 864e5);
+        s += `<h2 class="day">${days === 0 ? 'Hoy' : days === 1 ? 'Mañana' : esc(longDay.format(e.start))}</h2>`;
+        last = key;
+      }
+      s += card(e, now);
     }
-    h += card(e, now);
-  }
-  return `${h}${list.length ? '' : '<div class="empty"><p>No hay eventos de este tipo a la vista.</p></div>'}</div>${credits}`;
+    return s;
+  };
+  // Los primeros se pintan ya; los demás, un momento después, para que entrar en la pestaña no espere por todo el calendario.
+  const first = next.slice(0, 10);
+  if (next.length > 10) later = () => rows(next.slice(10), dayKey(first[9].start));
+  return `${h}<div class="list">${rows(first, '')}${list.length ? '' : '<div class="empty"><p>No hay eventos de este tipo a la vista.</p></div>'}</div>${credits}`;
 }
 
 // ---------- Incursiones ----------
@@ -173,16 +180,17 @@ function incursiones() {
   let h = `<div class="bar"><h1>Incursiones</h1></div>
     <label class="field">${ico('search')}<input id="q" type="search" placeholder="Busca cualquier jefe" autocomplete="off" enterkeyhint="search" aria-label="Buscar un jefe"></label><div id="hits" class="hits"></div>`;
   if (S.raids.length && !S.mons.length) h += '<a class="promo" href="#coleccion"><b>Importa tu colección</b><span>Ahora ves los mejores del juego contra cada jefe; con ella verás tu equipo.</span>' + ico('chevron') + '</a>';
-  const groups = [['5 estrellas', (b) => !b.shadow && b.tier === 5], ['Mega', (b) => !b.shadow && b.tier === 'mega'], ['3 estrellas', (b) => !b.shadow && b.tier === 3], ['1 estrella', (b) => !b.shadow && b.tier === 1], ['Oscuros', (b) => b.shadow]];
-  for (const [name, test] of groups) {
-    const list = S.raids.filter(test);
-    if (list.length) h += sec(name, list.map(bossRow).join(''), list.length > 1 ? `<span>${list.length}</span>` : '');
+  // Un grupo por nivel, en el orden en que llegan los jefes: 5★, 5★ oscuras, megas, 3★, 3★ oscuras…
+  const group = (b) => (b.tier === 'mega' ? 'Mega' : `${b.tier} ${b.tier === 1 ? 'estrella' : 'estrellas'}${b.shadow ? (b.tier === 1 ? ' oscura' : ' oscuras') : ''}`);
+  for (const name of new Set(S.raids.map(group))) {
+    const list = S.raids.filter((b) => group(b) === name);
+    h += sec(name, list.map(bossRow).join(''), list.length > 1 ? `<span>${list.length}</span>` : '');
   }
   if (!S.raids.length) h += S.events.length ? '<div class="empty"><p>No hay lista de jefes ahora mismo. Busca uno arriba.</p></div>' : skeleton;
   return h;
 }
 
-// ---------- Colección ----------
+// ---------- Colección y Gestión ----------
 const SEG = [['transfer', 'Transferir'], ['power', 'Subir'], ['evolve', 'Evolucionar']];
 const ivPct = (m) => Math.round(((m.a + m.d + m.s) / 45) * 100);
 const how = `<details class="how"><summary>Cómo sacar el archivo de Poke Genie</summary><ol>
@@ -247,12 +255,28 @@ function onScans() {
   toast(`${pl(read, 'leído', 'leídos')}: ${pl(m.added, 'nuevo', 'nuevos')}, ${pl(m.updated, 'actualizado', 'actualizados')}${m.unknown.length ? ` · ${m.unknown.length} sin reconocer` : ''}.`);
 }
 
+// Colección: todos tus Pokémon, por PC si no se pide otra cosa, con orden y filtros.
+const SORTS = [['cp', 'Por PC'], ['iv', 'Por IV'], ['lvl', 'Por nivel'], ['date', 'Por fecha'], ['name', 'Por nombre'], ['dex', 'Por Pokédex']];
+const FLAGS = [['shiny', 'Variocolor', (m) => m.shiny], ['lu', 'Con suerte', (m) => m.lu], ['sh', 'Oscuros', (m) => m.sh], ['pu', 'Purificados', (m) => m.pu], ['fav', 'Favoritos', (m) => m.fav], ['bg', 'Fondo especial', (m) => m.bg]];
+const abc = new Intl.Collator('es');
+// La fecha de captura llega como la pinta el juego, «2025 02/07» (año, y día/mes): se ordena por año, mes y día.
+const dateKey = (m) => {
+  const p = /(\d{4}) (\d+)\/(\d+)/.exec(m.date || '');
+  if (!p) return 0;
+  const [d, mo] = +p[3] > 12 ? [+p[3], +p[2]] : [+p[2], +p[3]];
+  return +p[1] * 10000 + mo * 100 + d;
+};
+const dateText = (m) => esc(m.date.split(' ').reverse().join('/'));
 function allGrid() {
   const q = C.norm(ui.q);
-  const rows = S.mons.map((m) => ({ m, sp: C.species(m.sp) })).filter((x) => !q || C.norm(x.sp.n).includes(q) || C.norm(x.sp.en).includes(q));
-  rows.sort(ui.sort === 'iv' ? (a, b) => ivPct(b.m) - ivPct(a.m) || b.m.cp - a.m.cp : ui.sort === 'name' ? (a, b) => a.sp.n.localeCompare(b.sp.n, 'es') || b.m.cp - a.m.cp : (a, b) => b.m.cp - a.m.cp);
-  return `<div class="grid">${rows.slice(0, ui.limAll).map((x) => monTile(x.m, { sp: x.sp, chip: `${ivPct(x.m)} %`, sub: `PC ${fmtN(x.m.cp)}` })).join('')}</div>
-    ${rows.length ? '' : '<p class="note">Ninguno coincide.</p>'}${rows.length > ui.limAll ? `<button class="btn wide" type="button" data-more="limAll">Ver más · quedan ${fmtN(rows.length - ui.limAll)}</button>` : ''}`;
+  const on = FLAGS.filter(([id]) => ui.flags.includes(id));
+  const rows = S.mons.map((m) => ({ m, sp: C.species(m.sp) })).filter((x) => (!q || C.norm(x.sp.n).includes(q) || C.norm(x.sp.en).includes(q)) && (!ui.ctype || x.sp.t.includes(ui.ctype)) && on.every(([, , test]) => test(x.m)));
+  const by = { iv: (a, b) => ivPct(b.m) - ivPct(a.m), lvl: (a, b) => b.m.lvl - a.m.lvl, date: (a, b) => dateKey(b.m) - dateKey(a.m), name: (a, b) => abc.compare(a.sp.n, b.sp.n), dex: (a, b) => a.sp.dex - b.sp.dex }[ui.sort];
+  rows.sort((a, b) => (by ? by(a, b) : 0) || b.m.cp - a.m.cp);
+  // Debajo del nombre va el dato por el que se ordena.
+  const sub = { lvl: (m) => `Nivel ${String(m.lvl).replace('.', ',')}`, date: (m) => (m.date ? dateText(m) : 'Sin fecha') }[ui.sort] || ((m) => `PC ${fmtN(m.cp)}`);
+  return `${rows.length < S.mons.length ? `<p class="note">${fmtN(rows.length)} de ${fmtN(S.mons.length)}</p>` : ''}<div class="grid">${rows.slice(0, ui.limAll).map((x) => monTile(x.m, { sp: x.sp, chip: `${ivPct(x.m)} %`, sub: sub(x.m) })).join('')}</div>
+    ${rows.length > ui.limAll ? `<button class="btn wide" type="button" data-more="limAll">Ver más · quedan ${fmtN(rows.length - ui.limAll)}</button>` : ''}`;
 }
 
 function coleccion() {
@@ -260,30 +284,42 @@ function coleccion() {
     return `<div class="onb"><div class="fan" aria-hidden="true">${['kyogre', 'rayquaza', 'mewtwo'].map((id) => C.species(id)).filter(Boolean).map((sp) => `<span class="tile" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'sp', false, true)}</span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
       ${window.Android ? scanBtn('Escanear mis Pokémon') : ''}${fileBtn('Importar de Poke Genie', window.Android ? '' : ' p')}
       <button class="btn" type="button" data-demo>Probar con un ejemplo</button>${how}</div>${credits}`;
+  const age = Date.now() - S.meta.date;
+  const flags = FLAGS.filter(([, , test]) => S.mons.some(test)); // solo los rasgos que tiene alguno de los tuyos
+  ui.flags = ui.flags.filter((id) => flags.some(([f]) => f === id));
+  return `<div class="bar"><h1>Colección</h1><span class="count">${fmtN(S.mons.length)}</span></div>
+    <div class="fresh"><span>${S.meta.demo ? 'Colección de ejemplo' : S.meta.date ? `Actualizada ${age < 60000 ? 'ahora' : `hace ${span(age)}`}` : 'Tu colección'}</span>${window.Android ? scanBtn('Escanear') : fileBtn(S.meta.demo ? 'Importar la mía' : 'Actualizar')}</div>
+    <div class="tools"><label class="field">${ico('search')}<input id="cq" type="search" placeholder="Buscar" autocomplete="off" value="${esc(ui.q)}" aria-label="Buscar en tu colección"></label>
+    <select id="sort" aria-label="Ordenar">${SORTS.map(([v, n]) => `<option value="${v}"${v === ui.sort ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="tp" role="group" aria-label="Filtrar por tipo">${C.TYPES.map((t) => `<button type="button" data-ctype="${t}" aria-pressed="${t === ui.ctype}" aria-label="${TYPE_ES[t]}">${tyIcon(t, 36)}</button>`).join('')}</div>
+    ${flags.length ? `<div class="chips" role="group" aria-label="Filtrar por rasgo">${flags.map(([id, n]) => `<button class="chip" type="button" data-flag="${id}" aria-pressed="${ui.flags.includes(id)}">${n}</button>`).join('')}</div>` : ''}
+    <div id="all">${allGrid()}</div>
+    <div class="acts">${window.Android ? fileBtn('Importar de Poke Genie') : ''}<button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
+}
+
+// Gestión: qué hacer con lo que tienes (transferir, subir, evolucionar), tus mejores por tipo y por liga.
+function gestion() {
+  if (!S.mons.length) return `<div class="bar"><h1>Gestión</h1></div><div class="empty"><h2>Aún no hay colección</h2><p>Con tus Pokémon, aquí verás cuáles transferir, subir o evolucionar.</p><a class="btn p" href="#coleccion">Ir a Colección</a></div>`;
   const a = analysis();
   ui.type ||= a.power.find((x) => x.k.type)?.k.type || 'dragon';
   const seg = a[ui.seg];
   const segTile = { transfer: (x) => ({ chip: `${x.iv} %`, sub: `PC ${fmtN(x.m.cp)}` }), power: (x) => ({ chip: fmtK(x.dust), sub: upSub(x) }), evolve: (x) => ({ chip: x.candy || '—', sub: `a ${esc(x.to.n)}` }) }[ui.seg];
   const hint = { transfer: `IV de cada uno. Nunca aparecen legendarios, con suerte ni favoritos.${S.meta.hasShiny ? '' : ' El archivo no marca los shiny: compruébalo en el juego.'}`, power: 'Polvos para subir cada uno al nivel indicado, del más alto en el meta al más bajo.', evolve: 'Caramelos que cuesta cada evolución.' }[ui.seg];
   const ti = typeInfo(ui.type);
-  const age = Date.now() - S.meta.date;
   const shown = ui.lim || 12;
   const segTiles = seg.slice(0, shown).map((x) => monTile(x.m, { sp: x.sp, ...segTile(x) }));
-  let h = `<div class="bar"><h1>Colección</h1><span class="count">${fmtN(S.mons.length)}</span></div>
-    <div class="fresh"><span>${S.meta.demo ? 'Colección de ejemplo' : S.meta.date ? `Actualizada ${age < 60000 ? 'ahora' : `hace ${span(age)}`}` : 'Tu colección'}</span>${window.Android ? scanBtn('Escanear') : fileBtn(S.meta.demo ? 'Importar la mía' : 'Actualizar')}</div>
+  let h = `<div class="bar"><h1>Gestión</h1></div>
     <div class="seg" role="tablist">${SEG.map(([id, n]) => `<button type="button" role="tab" data-seg="${id}" aria-selected="${id === ui.seg}"><b>${a[id].length}</b><span>${n}</span></button>`).join('')}</div>
     <p class="hint">${hint}</p>
     ${ui.lim ? `<div class="grid">${segTiles.join('')}</div>` : rail(segTiles)}
     ${seg.length ? '' : '<p class="note">Nada que hacer aquí por ahora.</p>'}${seg.length > shown ? `<button class="btn wide" type="button" data-more="lim">${ui.lim ? `Ver más · quedan ${seg.length - shown}` : `Ver los ${seg.length}`}</button>` : ''}`;
   h += sec('Tus mejores por tipo', `<div class="tp" role="group" aria-label="Tipo de ataque">${C.TYPES.map((t) => `<button type="button" data-type="${t}" aria-pressed="${t === ui.type}" aria-label="${TYPE_ES[t]}">${tyIcon(t, 36)}</button>`).join('')}</div>
-    ${ti.team.length ? rail(ti.team.map((r) => teamTile(r, ti.ref))) : `<p class="note">No tienes atacantes de tipo ${TYPE_ES[ui.type]}.</p>`}`, `<span>${TYPE_ES[ui.type]}${ti.team.length ? ` · ${ti.score} %` : ''}</span>`);
+    ${ti.team.length ? rail(ti.team.map((r) => teamTile(r, ti.ref))) : `<p class="note">No tienes atacantes de tipo ${TYPE_ES[ui.type]}.</p>`}`, `<span class="tr"><span>${TYPE_ES[ui.type]}</span>${ti.team.length ? teamRank(ti.score) : ''}</span>`);
   for (const lg of C.LEAGUES) {
     const best = a.pvpBest[lg.cap].slice(0, 10);
     if (best.length) h += sec(lg.n, rail(best.map((x) => monTile(x.m, { sp: x.u.sp, chip: `nº ${x.u.rank}`, sub: `IV al ${x.fit.pct.toFixed(0)} %` }))), `<span>${best.length}</span>`);
   }
-  h += sec('Todos', `<div class="tools"><label class="field">${ico('search')}<input id="cq" type="search" placeholder="Buscar" autocomplete="off" value="${esc(ui.q)}" aria-label="Buscar en tu colección"></label>
-    <select id="sort" aria-label="Ordenar">${[['cp', 'PC'], ['iv', 'IV'], ['name', 'Nombre']].map(([v, n]) => `<option value="${v}"${v === ui.sort ? ' selected' : ''}>${n}</option>`).join('')}</select></div><div id="all">${allGrid()}</div>`);
-  return `${h}<div class="acts">${window.Android ? fileBtn('Importar de Poke Genie') : ''}<button class="btn danger" type="button" data-wipe>${ico('trash')}<span>Borrar mi colección</span></button></div>${how}${credits}`;
+  return h + credits;
 }
 
 // ---------- Fichas ----------
@@ -311,7 +347,7 @@ function bossBody(sp, tier, shadow) {
       const candy = C.evoCandy(r.sp, r.evo.sp);
       notes.push(['power', `Evoluciona tu <a href="#p/${monIndex().get(r.m)}">${esc(r.sp.n)} ${r.m.a}/${r.m.d}/${r.m.s}</a> a ${esc(r.evo.sp.n)} y entra en el equipo${candy ? ` · ${candy} caramelos` : ''}.`]);
     }
-    h += sec('Tu equipo', `<p class="hint">Cada % es su daño estimado frente al mejor atacante posible; el del equipo, la media de los seis.</p><div class="grid">${info.team.map((r) => teamTile(r, info.ref)).join('')}</div>${notes.length ? tips(notes) : ''}`, `<span>${info.score} %</span>`);
+    h += sec('Tu equipo', `<p class="hint">Cada % es el daño de ese Pokémon frente al mejor atacante posible.</p><div class="grid">${info.team.map((r) => teamTile(r, info.ref)).join('')}</div>${notes.length ? tips(notes) : ''}`, `<span class="tr">${teamRank(info.score)}</span>`);
     h += sec('Los mejores del juego', rail(gen.map((r) => teamTile(r, info.ref))), '<span>nivel 40 · IV perfectos</span>');
   } else {
     h += sec('Los mejores atacantes', `<div class="grid">${gen.slice(0, 6).map((r) => teamTile(r, info.ref)).join('')}</div>`, '<span>nivel 40 · IV perfectos</span>');
@@ -358,6 +394,7 @@ function speciesPage(id, flags = '') {
 }
 
 const VERDICT = { transfer: 'Transferir', power: 'Subir', evolve: 'Evolucionar', keep: 'Conservar' };
+// La ficha de uno de los tuyos: arriba él y sus tres cifras, luego qué hacer con él, y debajo un panel por tema.
 function monPage(i) {
   const m = S.mons[i];
   const sp = m && C.species(m.sp);
@@ -367,23 +404,26 @@ function monPage(i) {
   const goal = (k) => (k.kind === 'raid' ? `${esc(k.sp.n)} es el nº ${k.rank} de tipo ${TYPE_ES[k.type]}` : `${esc(k.sp.n)} es el nº ${k.rank} en ${k.n}`);
   const why = { transfer: () => esc(v.row.why), power: () => `${goal(v.row.k)} · ${fmtN(v.row.dust)} polvos hasta nivel ${v.row.target}${v.row.target > 40 ? ' (caramelos XL)' : ''}`, evolve: () => `A ${esc(v.row.to.n)}${v.row.candy ? ` por ${v.row.candy} caramelos` : ''}: ${goal(v.row.k)}`, keep: () => 'Nada que hacer con él ahora.' }[v.kind]();
   const bar = (n, val) => `<span>${n}</span><i style="--p:${val / 15}"></i><b>${val}</b>`;
+  const pn = (name, body, side = '') => `<section class="pn"><div class="ph"><h2>${name}</h2>${side}</div>${body}</section>`;
   const mv = [m.f, m.c1, m.c2].map((x) => x && C.move(x)).filter(Boolean);
+  const traits = [m.sh && 'Oscuro', m.pu && 'Purificado', m.shiny && 'Variocolor', m.bg && 'Fondo especial', m.lu && 'Con suerte', m.fav && 'Favorito'].filter(Boolean);
   let h = `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big', m.shiny, true)}<h1>${esc(sp.n)}</h1>
-    <p class="meta"><span class="tag strong">PC ${fmtN(m.cp)}</span><span class="tag">Nivel ${m.lvl}</span>${[m.sh && 'Oscuro', m.pu && 'Purificado', m.shiny && 'Variocolor', m.bg && 'Fondo especial', m.lu && 'Con suerte', m.fav && 'Favorito', m.date && `Capturado ${esc(m.date.split(' ').reverse().join('/'))}`].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('')}</p></header>
+    <p class="meta">${typeChips(sp)}${traits.map((t) => `<span class="tag">${t}</span>`).join('')}</p></header>
+    <div class="st"><div><b>${fmtN(m.cp)}</b><span>PC</span></div><div><b>${String(m.lvl).replace('.', ',')}</b><span>Nivel</span></div><div><b>${ivPct(m)} %</b><span>IV</span></div></div>
     <div class="vd ${v.kind}">${ico(v.kind)}<div><b>${VERDICT[v.kind]}</b><span>${why}</span></div></div>
-    <div class="ivs"><div class="ivp"><b>${ivPct(m)}</b><span>% IV</span></div><div class="iv">${bar('Atq', m.a)}${bar('Def', m.d)}${bar('PS', m.s)}</div></div>`;
-  if (mv.length) h += sec('Ataques', `<div class="rks">${mv.map((x) => `<span class="rk">${tyIcon(x.t, 22)}${esc(x.n)}</span>`).join('')}</div>`);
-  h += sec('Para qué sirve', ratings(sp, u));
+    ${pn('IV', `<div class="iv">${bar('Ataque', m.a)}${bar('Defensa', m.d)}${bar('PS', m.s)}</div>`)}`;
+  if (mv.length) h += pn('Ataques', `<div class="rks">${mv.map((x) => `<span class="rk">${tyIcon(x.t, 22)}${esc(x.n)}</span>`).join('')}</div>`);
+  h += pn('Para qué sirve', ratings(sp, u));
   const costs = [40, 50].filter((l) => m.lvl < l).map((l) => `<div><b>${fmtK(C.dustCost(m, l))}</b><span>polvos hasta nivel ${l}</span></div>`).join('');
-  if (costs) h += `<div class="kv">${costs}</div>`;
+  if (costs) h += pn('Subirlo cuesta', `<div class="kv">${costs}</div>`);
   const fits = u.pvp.filter(C.pvpGrade).map((p) => ({ p, fit: C.pvpFit(p.sp, m, p.cap) }));
   if (fits.length)
-    h += sec('En PvP', `<div class="lgs">${fits.map(({ p, fit }) => `<div class="lg"><b>${p.n}</b><span class="n">nº ${p.rank}</span>${fit
+    h += pn('En PvP', `<div class="lgs">${fits.map(({ p, fit }) => `<div class="lg"><b>${p.n}</b><span class="n">nº ${p.rank}</span>${fit
       ? `<i style="--p:${fit.pct / 100}"></i><span>IV al ${fit.pct.toFixed(1).replace('.', ',')} % · nivel ${fit.lvl} · PC ${fmtN(fit.cp)}${fit.lvl > m.lvl ? ` · ${fmtK(C.dustCost(m, fit.lvl))} polvos` : ' · listo'}</span>`
       : '<span>Ya se pasa del límite de PC.</span>'}</div>`).join('')}</div>`);
   const evos = sp.ev.map((e) => C.species(e)).filter(Boolean);
-  if (evos.length) h += sec('Evoluciona a', evos.map((e) => `<a class="row" href="#s/${e.id}/${m.sh ? 's' : ''}">${sprite(e, '', 'sp sm')}<b>${esc(e.n)}</b><span class="val">${C.evoCandy(sp, e) || '—'} caramelos</span></a>`).join(''));
-  return h;
+  if (evos.length) h += pn('Evoluciona a', evos.map((e) => `<a class="row" href="#s/${e.id}/${m.sh ? 's' : ''}">${sprite(e, '', 'sp sm')}<b>${esc(e.n)}</b><span class="val">${C.evoCandy(sp, e) || '—'} caramelos</span></a>`).join(''));
+  return h + (m.date ? `<p class="foot">Capturado el ${dateText(m)}</p>` : '');
 }
 
 function eventPage(id) {
@@ -431,97 +471,97 @@ function eventPage(id) {
 }
 
 // ---------- Navegación ----------
-const TABS = { hoy, eventos, incursiones, coleccion };
+const TABS = { hoy, eventos, incursiones, coleccion, gestion };
 let tab = 'hoy';
 let hops = 0; // saltos dentro de la app: decide si «volver» retrocede o va a la pestaña
 const scrolls = {};
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const idle = window.requestIdleCallback ? (fn) => requestIdleCallback(fn, { timeout: 600 }) : (fn) => setTimeout(fn, 0);
+// Lo que queda por debajo de la pantalla sube y aparece una sola vez, al llegar a él.
+const io = 'IntersectionObserver' in window && !calm.matches
+  ? new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { e.target.classList.remove('rv'); io.unobserve(e.target); } }, { rootMargin: '0px 0px -30px' })
+  : null;
+// La valoración de tu equipo contra un jefe solo se calcula cuando su ficha o su fila anda cerca de la pantalla.
+const near = 'IntersectionObserver' in window
+  ? new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { e.target.dataset.due = 1; near.unobserve(e.target); } fillScores(); }, { rootMargin: '300px' })
+  : null;
 function wire(root) {
-  for (const r of $$('.rail.fx', root)) {
-    // La carátula enfocada es la primera que asoma entera por la izquierda.
-    const set = () => {
-      const first = [...r.children].find((t) => t.offsetLeft + t.offsetWidth / 2 > r.scrollLeft);
-      for (const t of r.children) t.classList.toggle('f', t === first);
-    };
-    let raf = 0;
-    r.addEventListener('scroll', () => { raf ||= requestAnimationFrame(() => { raf = 0; set(); }); }, { passive: true });
-    set();
+  near?.disconnect();
+  for (const el of $$('[data-boss]:not([data-due])')) near ? near.observe(el) : (el.dataset.due = 1);
+  if (io) {
+    io.disconnect(); // suelta lo que hubiera de la pantalla anterior
+    for (const el of $$('.sec, .brow, .list > .card, .pn', root).filter((x) => x.getBoundingClientRect().top > innerHeight)) el.classList.add('rv');
+    for (const el of $$('.rv')) io.observe(el);
   }
   fillScores();
 }
-let filling = 0;
-// Un jefe por turno, para no bloquear la pantalla: su nota y, en las filas, las caras del equipo.
+let filling = false;
+// Un jefe por turno y solo cuando el móvil está libre, para no frenar la pantalla: lo fuerte que es tu equipo y, en las filas, sus caras.
 function fillScores() {
-  clearTimeout(filling);
-  const el = $('[data-boss]:not([data-ok])');
-  if (!el) return;
-  el.dataset.ok = 1;
-  const [id, flags] = el.dataset.boss.split('/');
-  const sp = C.species(id);
-  if (sp) {
+  if (filling) return;
+  filling = true;
+  idle(function step() {
+    const el = $('[data-boss][data-due]:not([data-ok])');
+    if (!el) { filling = false; return; }
+    el.dataset.ok = 1;
+    idle(step); // el siguiente queda pedido antes de calcular: si este fallase, los demás siguen
+    const [id, flags] = el.dataset.boss.split('/');
+    const sp = C.species(id);
+    if (!sp) return;
     const info = bossInfo(sp, +flags.replace(/\D/g, '') || undefined);
-    const chip = $('.r', el);
-    if (info.score != null) { chip.textContent = `${info.score} %`; chip.hidden = false; }
-    const tm = $('.tm', el);
-    if (tm) {
-      const rows = (info.team.length ? info.team : info.gen.top).slice(0, 6);
-      tm.innerHTML = rows.map((r) => sprite(r.sp)).join('');
-      // Las caras son imágenes sin texto: el nombre del equipo va en la etiqueta de la fila.
-      tm.setAttribute('role', 'img');
-      tm.setAttribute('aria-label', `${info.team.length ? 'Tu equipo' : 'Los mejores'}: ${rows.map((r) => r.sp.n).join(', ')}`);
+    if (info.score == null) return;
+    // En el botón de la cabecera va con palabras; en fichas y filas, con el medidor.
+    if (el.classList.contains('btn')) el.textContent = `Tu equipo: ${rank(info.score)[2]}`;
+    else {
+      const slot = $('.tr', el) || $('.m > span', el);
+      if (slot) slot.innerHTML = teamRank(info.score);
     }
-  }
-  filling = setTimeout(fillScores, 0);
+    const tm = $('.tm', el);
+    if (tm) fillFaces(tm, info);
+  });
+}
+// Las caras del equipo en una fila de jefe. Son imágenes sin texto: los nombres van en la etiqueta.
+function fillFaces(tm, info) {
+  const rows = (info.team.length ? info.team : info.gen.top).slice(0, 6);
+  tm.innerHTML = rows.map((r) => sprite(r.sp)).join('');
+  tm.setAttribute('role', 'img');
+  tm.setAttribute('aria-label', `${info.team.length ? 'Tu equipo' : 'Los mejores'}: ${rows.map((r) => r.sp.n).join(', ')}`);
 }
 
+let paints = 0;
 function render() {
+  const n = ++paints;
   view.innerHTML = TABS[tab](Date.now());
   view.dataset.tab = tab;
   wire(view);
+  if (tab === 'eventos' && later) idle(() => {
+    if (n !== paints || !later) return; // ya se ha pintado otra cosa
+    $('.list', view).insertAdjacentHTML('beforeend', later());
+    later = null;
+    wire(view);
+  });
   const cur = $(".tp [aria-pressed=\"true\"]", view); // el tipo elegido, a la vista
   if (cur) cur.parentElement.scrollLeft = cur.offsetLeft - 160;
+  if (S.mons.length) idle(analysis); // el análisis de la colección, hecho de antemano para cuando se abra una ficha o Gestión
 }
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const smooth = () => !!document.startViewTransition && !calm.matches;
-let vtN = 0;
-// Cambia la pantalla con la transición del navegador, si la tiene. `kind` elige el movimiento (ver «Al cambiar de pantalla» en style.css).
-function vt(kind, change) {
-  if (!smooth()) { change(); return Promise.resolve(); }
-  const root = document.documentElement;
-  const n = ++vtN;
-  root.dataset.vt = kind;
-  const t = document.startViewTransition(change);
-  t.ready.catch(() => {});
-  return t.finished.catch(() => {}).then(() => { if (n === vtN) delete root.dataset.vt; });
-}
-let tap = null; // el último enlace tocado y cuándo: su imagen es la que vuela hasta la cabecera de la ficha
-let tapAt = 0;
-let origin = null; // la pieza de la pantalla desde la que se abrió la ficha: al cerrar, la imagen vuelve a ella
-// La imagen de una carátula, fila o tarjeta, y el nombre con que el navegador la empareja con la de la ficha.
-function flyer(el) {
-  if (!el?.isConnected) return null;
-  const img = el.closest('.hero') ? $('.hero .art', view) : $('.art, .sp', el);
-  return img ? { img, name: img.classList.contains('art') ? 'art' : 'mon' } : null;
-}
+// Entradas cortas, solo con opacidad y desplazamiento: el móvil las mueve sin volver a pintar la pantalla.
+const enter = (el, x, y) => { if (!calm.matches) el.animate([{ opacity: 0, transform: `translate(${x}px, ${y}px)` }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.16, 1, .3, 1)' }); };
+let turn = 0; // el último cambio de pestaña pedido: si llega otro antes de pintar, el anterior se descarta
 let opener = null; // lo que tenía el foco al abrir la ficha, para devolvérselo al cerrar
 const behind = (off) => { view.inert = $('#tabs').inert = off; };
 function showDetail(html) {
   detail.innerHTML = `<button class="back" type="button" data-back aria-label="Volver">${ico('back')}</button>${html}`;
-  wire(detail);
   if (detail.hidden) {
     opener = document.activeElement;
-    document.documentElement.style.setProperty('--sy', `${scrollY}px`);
     detail.hidden = false;
     $('#scrim').hidden = false;
     document.documentElement.classList.add('dt');
     behind(true);
   }
   detail.scrollTop = 0;
-  detail.classList.remove('in');
-  if (!smooth()) { // sin transición del navegador, la ficha sube con su propia animación
-    void detail.offsetWidth;
-    detail.classList.add('in');
-  }
+  wire(detail);
+  enter(detail, 0, 22);
   $('.back', detail)?.focus({ preventScroll: true });
 }
 function hideDetail() {
@@ -537,33 +577,28 @@ function route() {
   const page = { e: eventPage, j: bossPage, p: (i) => monPage(+i), s: speciesPage, x: scanPage }[head];
   if (page) {
     const html = page(a, b);
-    if (html) {
-      const fly = performance.now() - tapAt < 800 ? flyer(tap) : null;
-      if (detail.hidden) origin = fly ? tap : null;
-      if (fly) {
-        for (const old of $$('.dh .big, .dh .bg', detail)) old.style.viewTransitionName = 'none'; // una ficha ya abierta cede el sitio a la imagen tocada
-        fly.img.style.viewTransitionName = fly.name;
-      }
-      vt('open', () => { if (fly) fly.img.style.viewTransitionName = ''; showDetail(html); });
-      return;
-    }
+    if (html) return showDetail(html);
     if (!S.t) return; // el calendario aún no ha llegado: se reintenta al pintarlo
     return location.replace(`#${tab}`);
   }
+  hideDetail();
   const next = TABS[head] ? head : 'hoy';
   const order = Object.keys(TABS);
-  const closing = !detail.hidden;
-  const change = next !== tab || !view.firstChild;
-  const kind = closing ? 'close' : order.indexOf(next) > order.indexOf(tab) ? 'fwd' : 'back';
-  const fly = closing && !change ? flyer(origin) : null;
-  if (change) { scrolls[tab] = scrollY; tab = next; }
-  const swap = () => {
-    hideDetail();
-    if (fly) fly.img.style.viewTransitionName = fly.name;
-    if (change) { render(); scrollTo(0, scrolls[tab] || 0); }
-  };
-  if ((closing || change) && view.firstChild) vt(kind, swap).then(() => { if (fly) fly.img.style.viewTransitionName = ''; });
-  else swap();
+  if (next !== tab || !view.firstChild) {
+    const first = !view.firstChild;
+    const dir = Math.sign(order.indexOf(next) - order.indexOf(tab));
+    scrolls[tab] = scrollY;
+    tab = next;
+    const paint = () => {
+      render();
+      scrollTo(0, scrolls[tab] || 0);
+      if (!first) enter(view, dir * 16, 0); // la pantalla nueva entra desde el lado de su pestaña
+    };
+    // La marca de la pestaña se mueve en el acto y la pantalla nueva se pinta un fotograma después: el toque no espera por ella.
+    const n = ++turn;
+    if (first) paint();
+    else requestAnimationFrame(() => setTimeout(() => { if (n === turn) paint(); }));
+  }
   for (const el of $$('#tabs a')) el.dataset.tab === tab ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current');
   $('#tabs').style.setProperty('--i', order.indexOf(tab)); // la marca de la pestaña elegida se desliza hasta ella
 }
@@ -594,7 +629,7 @@ const repaint = (same) => {
     return;
   }
   const first = !view.firstChild || $('.sk', view);
-  if ((detail.hidden && tab !== 'coleccion') || first) render(); // Colección no depende del calendario
+  if ((detail.hidden && tab !== 'coleccion' && tab !== 'gestion') || first) render(); // Colección y Gestión no dependen del calendario
   if (first && S.events.length) {
     view.classList.add('intro');
     setTimeout(() => view.classList.remove('intro'), 1800);
@@ -606,18 +641,19 @@ function onClick(ev) {
   const t = ev.target;
   const hit = (s) => t.closest(s);
   let el;
-  if ((el = hit('a[href^="#"]'))) { tap = el; tapAt = performance.now(); }
   // Repinta sin que las filas de filtros pierdan su desplazamiento.
-  const redraw = () => vt('in', () => {
+  const redraw = () => {
     const keep = ['.chips', '.tp'].map((s) => [s, $(s, view)?.scrollLeft]);
     render();
     for (const [s, x] of keep) if (x != null && $(s, view)) $(s, view).scrollLeft = x;
-  });
+  };
   if (hit('[data-back]') || t.id === 'scrim') goBack();
   else if ((el = hit('[data-refresh]'))) { el.classList.add('spin'); refresh(repaint); }
   else if ((el = hit('[data-f]'))) { ui.filter = el.dataset.f; store.set('ago.filter', ui.filter); redraw(); }
   else if ((el = hit('[data-seg]'))) { ui.seg = el.dataset.seg; ui.lim = 0; redraw(); }
   else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; redraw(); }
+  else if ((el = hit('[data-ctype]'))) { ui.ctype = ui.ctype === el.dataset.ctype ? '' : el.dataset.ctype; ui.limAll = 30; redraw(); } // tocar el tipo elegido lo quita
+  else if ((el = hit('[data-flag]'))) { ui.flags = ui.flags.includes(el.dataset.flag) ? ui.flags.filter((f) => f !== el.dataset.flag) : [...ui.flags, el.dataset.flag]; ui.limAll = 30; redraw(); }
   else if ((el = hit('[data-more]'))) { ui[el.dataset.more] += 60; if (el.dataset.more === 'limAll') $('#all').innerHTML = allGrid(); else render(); }
   else if (hit('[data-scan]')) location.hash = '#x';
   else if (hit('[data-scan-go]')) {

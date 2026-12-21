@@ -123,17 +123,22 @@ const TIER_CPM = { 1: 0.5974, 3: 0.73, 5: 0.79 };
 export function makeBoss(sp, tier = sp.k || sp.mg ? 5 : 3) {
   const c = TIER_CPM[tier] || 0.79;
   const atk = (sp.a + 15) * c;
-  const sets = sp.fm.flatMap((f) => sp.cm.map((ch) => [D.moves[f], D.moves[ch]]));
+  const fast = sp.fm.map((f) => D.moves[f]);
+  const charged = sp.cm.map((ch) => D.moves[ch]);
   // Daño por segundo que recibe un atacante: media de los ciclos rápido + cargado del jefe (≈2 s de pausa entre ataques).
+  // El golpe de cada ataque se calcula una vez por atacante, no una por combinación: esta cuenta se repite miles de veces.
   const y = (att) => {
-    if (!sets.length) return 900 / att.d;
+    if (!fast.length || !charged.length) return 900 / att.d;
+    const hit = (m) => Math.floor(0.5 * m.p * (atk / att.d) * (sp.t.includes(m.t) ? 1.2 : 1) * eff(m.t, att.t)) + 1;
+    const fh = fast.map(hit);
+    const ch = charged.map(hit);
     let sum = 0;
-    for (const [f, ch] of sets) {
-      const hit = (m) => Math.floor(0.5 * m.p * (atk / att.d) * (sp.t.includes(m.t) ? 1.2 : 1) * eff(m.t, att.t)) + 1;
-      const n = ch.e / Math.max(f.e, 1);
-      sum += (n * hit(f) + hit(ch)) / (n * (f.d + 2) + ch.d + 2);
-    }
-    return sum / sets.length;
+    for (let i = 0; i < fast.length; i++)
+      for (let j = 0; j < charged.length; j++) {
+        const n = charged[j].e / Math.max(fast[i].e, 1);
+        sum += (n * fh[i] + ch[j]) / (n * (fast[i].d + 2) + charged[j].d + 2);
+      }
+    return sum / (fast.length * charged.length);
   };
   return { sp, t: sp.t, def: (sp.d + 15) * c, y };
 }
@@ -179,7 +184,8 @@ const scoreMon = (m, boss, sp) =>
   });
 
 const family = (sp, depth = 0) => [sp, ...(depth > 4 ? [] : sp.ev.flatMap((e) => (BY[e] ? family(BY[e], depth + 1) : [])))];
-const finals = (sp) => family(sp).filter((f) => f !== sp && !f.ev.length);
+const FINALS = new Map(); // las evoluciones finales de cada especie no cambian: se calculan una vez
+const finals = (sp) => FINALS.get(sp) || FINALS.set(sp, family(sp).filter((f) => f !== sp && !f.ev.length)).get(sp);
 export const root = (sp) => {
   for (let i = 0; i < 5 && BY[sp.pa]; i++) sp = BY[sp.pa];
   return sp;
@@ -187,47 +193,83 @@ export const root = (sp) => {
 export const sameLine = (sp) => new Set(family(root(sp)).map((f) => f.id));
 
 // Mejor equipo del jugador contra un jefe: una mega como máximo, avisos de MT y de evoluciones que entrarían.
+// Con miles de Pokémon no se puede calcular todo de todos: solo se calcula a quien puede entrar en el equipo (o megaevolucionar,
+// o evolucionar hasta entrar). Al resto lo descarta una cota: lo que rendiría esa especie con IV perfectos y el nivel redondeado hacia arriba.
 export function raidTeam(boss, mons, size = 6) {
-  const rows = [];
   // Contra un jefe de typeBoss solo cuentan los que atacan con ese tipo.
   const fits = (s) => !boss.weak || D.moves[s.c].t === boss.weak;
-  for (const m of mons) {
+  const caps = new Map();
+  const capAt = (sp, lvl, sh) => {
+    const key = `${sp.id}|${lvl}|${sh ? 1 : 0}`;
+    let v = caps.get(key);
+    // El 5 % de margen cubre que, con esta fórmula, algo menos de defensa puede rendir un pelo más. Sin ataques conocidos no rinde nada.
+    if (v === undefined) caps.set(key, (v = (bestSet(sp, stats(sp, { a: 15, d: 15, s: 15, lvl, sh }), boss)?.er || 0) * 1.05));
+    return v;
+  };
+  // Primero la cota al nivel máximo, que vale para todos los de la especie; solo si esa no basta para descartarlo se afina con su nivel.
+  const cap = (sp, m, bar) => {
+    const top = capAt(sp, 51, m.sh);
+    return top <= bar ? top : capAt(sp, Math.ceil(m.lvl / 5) * 5, m.sh);
+  };
+  const rows = [];
+  const byMon = new Map();
+  const best = []; // lo que rinden los `size` mejores hasta ahora, de más a menos
+  let floor = 0; // el último de ellos: quien no puede superarlo, no entra
+  let megaBest = 0;
+  // De más a menos PC: los fuertes suben el listón pronto y casi todos los demás se descartan sin calcular.
+  for (const m of [...mons].sort((a, b) => b.cp - a.cp)) {
     const sp = BY[m.sp];
     if (!sp?.fm.length || !sp.cm.length) continue;
+    const megas = m.sh ? [] : megasOf(sp); // los Pokémon oscuros no pueden megaevolucionar
+    if (cap(sp, m, floor) <= floor && !megas.some((mg) => cap(mg, m, megaBest) > megaBest)) continue;
     const row = { m, sp, ...scoreMon(m, boss, sp) };
+    byMon.set(m, row);
     if (!fits(row)) continue;
-    const att = stats(sp, m);
-    const tm = bestSet(sp, att, boss, { elite: false });
-    const etm = bestSet(sp, att, boss);
-    if (tm.er > row.er * 1.1) row.tm = tm;
-    else if (etm.er > row.er * 1.15) row.tm = { ...etm, elite: true };
-    if (!m.sh) // los Pokémon oscuros no pueden megaevolucionar
-      for (const mg of megasOf(sp)) {
-        const s = scoreMon(m, boss, mg);
-        if (fits(s) && (!row.mega || s.er > row.mega.er)) row.mega = { sp: mg, ...s };
-      }
-    for (const e of finals(sp)) {
-      const s = bestSet(e, stats(e, m), boss, { elite: false });
-      if (fits(s) && (!row.evo || s.er > row.evo.er)) row.evo = { sp: e, ...s };
+    for (const mg of megas) {
+      const s = scoreMon(m, boss, mg);
+      if (fits(s) && (!row.mega || s.er > row.mega.er)) row.mega = { sp: mg, ...s };
     }
+    if (row.mega) megaBest = Math.max(megaBest, row.mega.er);
     rows.push(row);
+    best.push(row.er);
+    best.sort((a, b) => b - a).splice(size);
+    if (best.length === size) floor = best[size - 1];
   }
   rows.sort((a, b) => b.er - a.er);
   const megaRow = rows.filter((r) => r.mega).sort((a, b) => b.mega.er - a.mega.er)[0];
+  // Si otra MT le vendría mejor: solo hace falta saberlo de quien puede acabar en el equipo.
+  for (const row of new Set([...rows.slice(0, size), ...(megaRow ? [megaRow] : [])])) {
+    const att = stats(row.sp, row.m);
+    const tm = bestSet(row.sp, att, boss, { elite: false });
+    const etm = bestSet(row.sp, att, boss);
+    if (tm.er > row.er * 1.1) row.tm = tm;
+    else if (etm.er > row.er * 1.15) row.tm = { ...etm, elite: true };
+  }
   let team = rows.slice(0, size);
   let mega = null;
   if (megaRow && megaRow.mega.er > (team[size - 1]?.er ?? 0)) {
     mega = { ...megaRow, ...megaRow.mega, base: megaRow.sp, isMega: true };
     team = [mega, ...rows.filter((r) => r !== megaRow).slice(0, size - 1)].sort((a, b) => b.er - a.er);
   }
-  const floor = team.length === size ? team[size - 1].er : 0;
+  const last = team.length === size ? team[size - 1].er : 0;
   const inTeam = new Set(team.map((r) => r.m));
+  // Los que entrarían en el equipo si evolucionasen.
+  const evos = [];
+  for (const m of mons) {
+    const sp = BY[m.sp];
+    if (inTeam.has(m) || !sp?.fm.length || !sp.cm.length) continue;
+    let evo = null;
+    for (const e of finals(sp)) {
+      if (cap(e, m, last) <= last) continue;
+      const s = bestSet(e, stats(e, m), boss, { elite: false });
+      if (fits(s) && (!evo || s.er > evo.er)) evo = { sp: e, ...s };
+    }
+    if (!evo || evo.er <= last) continue;
+    const row = byMon.get(m) || { m, sp, ...scoreMon(m, boss, sp) };
+    if (fits(row)) evos.push({ ...row, evo });
+  }
   const seen = new Set();
-  const evolve = rows
-    .filter((r) => r.evo && !inTeam.has(r.m) && r.evo.er > floor)
-    .sort((a, b) => b.evo.er - a.evo.er)
-    .filter((r) => !seen.has(r.evo.sp.id) && seen.add(r.evo.sp.id))
-    .slice(0, 3);
+  const evolve = evos.sort((a, b) => b.evo.er - a.evo.er).filter((r) => !seen.has(r.evo.sp.id) && seen.add(r.evo.sp.id)).slice(0, 3);
   return { team, mega, evolve };
 }
 

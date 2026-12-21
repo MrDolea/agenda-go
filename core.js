@@ -147,7 +147,8 @@ function prep(raw) {
   };
 }
 
-const ORDER = (b) => (b.shadow ? 10 : 0) + ({ 5: 0, mega: 1, 3: 2, 1: 3 }[b.tier] ?? 4);
+// 5★, 5★ oscuras, megas, 3★, 3★ oscuras, 2★… En cada nivel, primero los normales y luego los oscuros.
+const ORDER = (b) => ({ 6: 0, 5: 1, mega: 2, 4: 3, 3: 4, 2: 5, 1: 6 }[b.tier] ?? 7) * 2 + (b.shadow ? 1 : 0);
 function prepRaid(b) {
   const sp = C.findSpecies(b.name)[0];
   if (!sp) return null;
