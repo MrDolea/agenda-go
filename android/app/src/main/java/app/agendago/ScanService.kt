@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -41,6 +42,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+/** La franja de arriba de la pantalla con lo blanco puro en negro sobre blanco: las cifras del PC, limpias del dibujo que tienen detrás. */
+fun whiteText(bmp: Bitmap, w: Int, h: Int): Bitmap {
+    val rows = h * Reader.TOP / 100
+    val px = IntArray(w * rows)
+    bmp.getPixels(px, 0, w, 0, 0, w, rows)
+    for (i in px.indices) px[i] = if (Reader.white(px[i])) Color.BLACK else Color.WHITE
+    return Bitmap.createBitmap(px, w, rows, Bitmap.Config.ARGB_8888)
+}
+
 /** Las líneas de texto reconocidas, con su caja. */
 fun lines(text: Text): List<Line> =
     text.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { Line(l.text, it.left, it.top, it.right, it.bottom) } }
@@ -57,7 +67,7 @@ object Scans {
     private var error: String? = null
     private val reasons = HashMap<String, Int>() // por qué no se leyó cada pantalla: motivos, nunca el texto que había
     private var last = ""
-    private val known = HashMap<String, MutableList<String>>() // los ya guardados: «PC|PS» → nombres
+    private val known = HashMap<String, MutableList<Pair<String, String>>>() // los ya guardados: PS → (PC, nombre)
 
     /** Lo que marca el círculo sobre el juego: 0, no hay ficha delante · 1, Pokémon sin guardar · 2, ya guardado. */
     @Volatile var state = 0
@@ -72,16 +82,25 @@ object Scans {
     }
 
     private fun learn(cp: Any, hp: Any, name: String) {
-        known.getOrPut("$cp|$hp") { ArrayList() }.add(Reader.norm(name))
+        known.getOrPut("$hp") { ArrayList() }.add("$cp" to Reader.norm(name))
+    }
+
+    /** ¿Están las cifras de `part` dentro de `whole`, en el mismo orden? Es lo que queda de un PC al que el Pokémon le tapa alguna cifra. */
+    private fun within(part: String, whole: String): Boolean {
+        var i = 0
+        for (c in whole) if (i < part.length && part[i] == c) i++
+        return i == part.length
     }
 
     /**
-     * ¿Está ya guardado el Pokémon de esta ficha? Mismo PC, mismos PS y un nombre que cuadre (el leído puede traer algún signo de más).
+     * ¿Está ya guardado el Pokémon de esta ficha? Mismos PS, un nombre que cuadre (el leído puede traer algún signo de más)
+     * y el mismo PC, o lo que se vea de él: a un Pokémon grande el propio modelo le tapa alguna cifra.
      * shortcut: dos Pokémon iguales en especie, PC y PS se dan por el mismo; distinguirlos por peso y altura si llega a estorbar.
      */
     @Synchronized fun knows(s: Seen): Boolean {
         val n = Reader.norm(s.name)
-        return n.length >= 3 && known["${s.cp}|${s.hp}"]?.any { it.length >= 3 && (it.contains(n) || n.contains(it)) } == true
+        val cp = "${s.cp}"
+        return n.length >= 3 && known["${s.hp}"]?.any { (c, name) -> (within(cp, c) || within(c, cp)) && name.length >= 3 && (name.contains(n) || n.contains(name)) } == true
     }
 
     @Synchronized fun add(s: Scan): Boolean {
@@ -304,8 +323,14 @@ class ScanService : Service() {
         }
         try {
             val found = lines(Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS)) // con tope: si se atasca, se pasa a la siguiente imagen
-            val read = Reader.read(w, h, found) { x, y -> bmp.getPixel(x, y) }
-            Scans.frame(read.why, found, w, h)
+            val band = whiteText(bmp, w, h)
+            val top = try {
+                lines(Tasks.await(ocr.process(InputImage.fromBitmap(band, 0)), 20, TimeUnit.SECONDS))
+            } finally {
+                band.recycle()
+            }
+            val read = Reader.read(w, h, found, top) { x, y -> bmp.getPixel(x, y) }
+            Scans.frame(read.why, found + top, w, h)
             // Dos lecturas seguidas iguales: la ficha ya está quieta (al pasar de un Pokémon a otro las barras se animan).
             if (read.scan != null && read.scan == seen) save(read.scan)
             seen = read.scan

@@ -76,6 +76,32 @@ class ReaderTest {
         assertNull(read(listOf(Line("Tienda", 400, 300, 680, 380))).seen) // cualquier otra pantalla no es una ficha
     }
 
+    /** Las medidas de una captura real del juego en inglés (756×1674, llevadas a este ancho): etiqueta de fecha a la derecha y un PC con la primera cifra tapada. */
+    @Test fun leeUnaFichaRealConFechaYElPcTapado() {
+        val real = listOf(
+            Line("CP", 369, 154, 429, 193), // el PC es 5165: el Pokémon tapa el 5, y sobre su dibujo las cifras no se leen
+            Line("2025", 946, 851, 1031, 886), Line("06/29", 954, 897, 1031, 926),
+            Line("Zacian", 436, 960, 643, 1023), Line("168 / 168 HP", 454, 1091, 626, 1117),
+            Line("66.44kg", 140, 1250, 315, 1300), Line("FAIRY / STEEL", 447, 1318, 640, 1344),
+            Line("Attack", 129, 1746, 257, 1779), Line("Defense", 129, 1846, 257, 1879), Line("HP", 129, 1944, 174, 1976),
+            Line("This Zacian was caught on 6/29/2025", 76, 2154, 893, 2200),
+        )
+        real.filter { it.t in 1700..2000 }.forEach { rect(it.l, it.t, it.r, it.b, 0xF2A64A) }
+        bar(127, 1796, 11)
+        bar(127, 1896, 11)
+        bar(127, 1994, 15)
+        val top = listOf(Line("165", 493, 131, 640, 203)) // en la franja en blanco y negro sí
+        fun both(lines: List<Line>, top: List<Line>) = Reader.read(w, h, lines, top) { x, y -> px[y * w + x] }
+        assertEquals(Scan("Zacian", 165, 168, 11, 11, 15, false), both(real, top).scan)
+        assertEquals(Seen("Zacian", 165, 168), both(real.filter { it.t < 1700 }, top).seen) // sin la valoración, la misma cabecera
+        assertEquals("sin PC", both(real, emptyList()).why)
+        // Si las dos lecturas traen el PC, manda la franja: sobre el dibujo se cuelan cifras que no son.
+        assertEquals(165, both(real + Line("CP 7165", 369, 131, 640, 203), top).seen!!.cp)
+        // Y lo que se lea a un lado (el reloj, la batería) no es el PC.
+        assertEquals(165, both(real, top + Line("1234", 40, 20, 300, 120)).seen!!.cp)
+        assertTrue(Reader.white(0xFFFFFF) && Reader.white(0xFFF0EBF5.toInt()) && !Reader.white(0xFFE29436.toInt()) && !Reader.white(0xFFDDDDDD.toInt()))
+    }
+
     @Test fun sabeCualesEstanYaGuardados() {
         Scans.setKnown("839|94|Treecko\n1500|120|Raichu (Alolan)\nlínea rota")
         assertTrue(Scans.knows(Seen("Treecko", 839, 94)))
@@ -86,6 +112,16 @@ class ReaderTest {
         assertFalse(Scans.knows(Seen("Mudkip", 500, 80)))
         Scans.add(Scan("Mudkip", 500, 80, 1, 2, 3, false)) // recién valorado: desde ya, guardado
         assertTrue(Scans.knows(Seen("Mudkip", 500, 80)))
+        // A un Pokémon grande el modelo le tapa cifras del PC: guardado con 5165, en pantalla se lee 165 (o 565, o entero).
+        Scans.setKnown("5165|168|Zacian (Crowned Sword)")
+        assertTrue(Scans.knows(Seen("Zacian", 165, 168)))
+        assertTrue(Scans.knows(Seen("Zacian", 565, 168)))
+        assertTrue(Scans.knows(Seen("Zacian", 5165, 168)))
+        assertFalse(Scans.knows(Seen("Zacian", 5166, 168)))
+        assertFalse(Scans.knows(Seen("Zacian", 615, 168))) // las cifras, en otro orden
+        assertFalse(Scans.knows(Seen("Zacian", 165, 167)))
+        Scans.add(Scan("Zamazenta", 165, 170, 1, 2, 3, false)) // valorado con el PC tapado: luego puede verse entero
+        assertTrue(Scans.knows(Seen("Zamazenta", 4165, 170)))
         Scans.setKnown("")
         assertFalse(Scans.knows(Seen("Treecko", 839, 94)))
     }

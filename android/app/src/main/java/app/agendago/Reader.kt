@@ -24,12 +24,19 @@ object Reader {
     private val CP = Regex("^\\D{0,3}(\\d{2,5})$")
     private val HP = Regex("(\\d{1,3})\\s*/\\s*(\\d{1,3})")
     private val LUCKY = Regex("suerte|lucky")
+
+    /** La franja de arriba que se relee en blanco y negro, en centésimas del alto: ahí está el PC. */
+    const val TOP = 22
+
+    /** ¿Es blanco puro, como las cifras del PC? El fondo y el Pokémon rara vez lo son. */
+    fun white(c: Int) = minOf(c shr 16 and 255, c shr 8 and 255, c and 255) >= 235
     fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("[^a-z]"), "")
 
-    fun read(w: Int, h: Int, lines: List<Line>, px: (Int, Int) -> Int): Read {
+    /** `top`: la franja de arriba releída en blanco y negro (ver [TOP]); ahí las cifras del PC se leen mejor que sobre el dibujo del Pokémon. */
+    fun read(w: Int, h: Int, lines: List<Line>, top: List<Line> = emptyList(), px: (Int, Int) -> Int): Read {
         val atk = lines.find { norm(it.text) in setOf("ataque", "attack") }
         val def = lines.find { norm(it.text) in setOf("defensa", "defense") }
-        val (seen, miss) = header(h, lines, atk?.t ?: h)
+        val (seen, miss) = header(w, h, lines, top, atk?.t ?: h)
         if (atk == null || def == null) return Read(null, "sin valoración", seen)
         val pitch = def.t - atk.t
         if (pitch < h / 60) return Read(null, "valoración rara", seen)
@@ -47,10 +54,15 @@ object Reader {
     }
 
     /** Nombre, PC y PS de la ficha, o qué falta. `bottom`: donde empieza la valoración si está abierta; si no, el final de la pantalla. */
-    private fun header(h: Int, lines: List<Line>, bottom: Int): Pair<Seen?, String> {
-        val cpLine = lines.filter { it.b < h * 3 / 10 && CP.matches(it.text.replace(" ", "")) }.maxByOrNull { it.b - it.t } ?: return null to "sin PC"
-        // La de más arriba: sin la valoración abierta hay más cifras con barra por debajo (la fecha de captura, por ejemplo).
-        val hpLine = lines.filter { it.t > cpLine.b && it.b < bottom && HP.containsMatchIn(it.text) }.minByOrNull { it.t } ?: return null to "sin PS"
+    private fun header(w: Int, h: Int, lines: List<Line>, top: List<Line>, bottom: Int): Pair<Seen?, String> {
+        // El PC va arriba, centrado y en grande. Puede venir incompleto: un Pokémon grande tapa alguna cifra. Se da lo leído; la web lo completa con los PS y la valoración.
+        // shortcut: si el Pokémon tapa el PC entero no hay lectura; identificarlo por peso y altura si llega a pasar.
+        fun cp(from: List<Line>) = from.filter { it.b < h * 3 / 10 && abs((it.l + it.r) / 2 - w / 2) < w / 4 && CP.matches(it.text.replace(" ", "")) }.maxByOrNull { it.b - it.t }
+        val cpLine = cp(top) ?: cp(lines) ?: return null to "sin PC"
+        // Los PS van centrados bajo el nombre. Hay más cifras con barra en la ficha: la etiqueta con la fecha de captura (a la derecha, más arriba)
+        // y la frase de la valoración; de las centradas, la de más arriba.
+        val hpLine = lines.filter { it.t > cpLine.b && it.b < bottom && HP.containsMatchIn(it.text) && abs((it.l + it.r) / 2 - w / 2) < w / 6 }
+            .minByOrNull { it.t } ?: return null to "sin PS"
         // El nombre es el texto justo encima de los PS; «Pokémon con suerte» no cuenta.
         val name = lines.filter { it.t > cpLine.b && it.b <= (hpLine.t + hpLine.b) / 2 && it !== hpLine && norm(it.text).length >= 3 && !LUCKY.containsMatchIn(norm(it.text)) }
             .maxByOrNull { it.b } ?: return null to "sin nombre"

@@ -29,7 +29,10 @@ import org.junit.runner.RunWith
 /** En un Android de verdad (el emulador de GitHub): reconocimiento de texto real, captura de pantalla real y arranque de la app. */
 @RunWith(AndroidJUnit4::class)
 class OcrTest {
-    /** Una ficha como la del juego (Treecko, PC 839, 94 PS), con la valoración abierta (barras 15/7/0) o sin ella, dibujada a escala del ancho. */
+    /**
+     * Una ficha como la del juego en inglés (Treecko, CP 839, 94 HP), con la valoración abierta (barras 15/7/0) o sin ella, dibujada a escala del ancho.
+     * Lleva la etiqueta con la fecha de captura, como la ficha real: «06/29» no son los PS.
+     */
     private fun page(c: Canvas, w: Int, appraisal: Boolean = true) {
         val k = w / 1080f
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
@@ -44,14 +47,17 @@ class OcrTest {
             c.drawRect(l * k, t * k, r * k, b * k, p)
         }
         c.drawColor(0xFF4F8FC0.toInt())
-        text("PC 839", 540f, 260f, 120f, 0xFFFFFFFF.toInt())
+        text("CP 839", 540f, 260f, 120f, 0xFFFFFFFF.toInt())
         rect(0, 1000, 1080, 4000, 0xFFFFFFFF.toInt())
+        rect(900, 880, 1080, 1010, 0xFFF2A64A.toInt())
+        text("2025", 990f, 930f, 44f, 0xFFFFFFFF.toInt())
+        text("06/29", 990f, 990f, 40f, 0xFFFFFFFF.toInt())
         text("Treecko", 540f, 1130f, 84f, 0xFF44696C.toInt())
         rect(240, 1180, 840, 1196, 0xFF6DEDB1.toInt())
-        text("94 / 94 PS", 540f, 1260f, 44f, 0xFF7A8A8C.toInt())
+        text("94 / 94 HP", 540f, 1260f, 44f, 0xFF7A8A8C.toInt())
         if (!appraisal) return
         // La valoración: cada etiqueta y, debajo, su barra de tres tramos.
-        listOf("Ataque" to 15, "Defensa" to 7, "PS" to 0).forEachIndexed { row, (label, iv) ->
+        listOf("Attack" to 15, "Defense" to 7, "HP" to 0).forEachIndexed { row, (label, iv) ->
             val y = 1700 + row * 130
             text(label, 140f, y.toFloat(), 40f, 0xFF44696C.toInt(), Paint.Align.LEFT)
             var drawn = 0
@@ -71,6 +77,33 @@ class OcrTest {
         val found = lines(Tasks.await(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmp, 0))))
         val read = Reader.read(1080, 2400, found) { x, y -> bmp.getPixel(x, y) }
         assertEquals("${read.why} $found", treecko, read.scan)
+    }
+
+    /** El PC, blanco sobre un fondo claro y recargado como el dibujo de un Pokémon grande: en la franja en blanco y negro se lee. */
+    @Test fun leeElPcSobreUnFondoRecargado() {
+        val bmp = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        page(c, 1080)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0xFF4F8FC0.toInt()
+        c.drawRect(0f, 0f, 1080f, 800f, p) // fuera el PC de la ficha dibujada
+        // Rayos claros cruzando la parte de arriba, y encima el PC, como en la ficha real de un legendario.
+        listOf(0xFF9BE4F2, 0xFFE6D36A, 0xFF2C6FB5, 0xFFC9F0F7, 0xFFD9B84A, 0xFF7FD0E8).forEachIndexed { i, color ->
+            p.color = color.toInt()
+            p.strokeWidth = 46f
+            c.drawLine(-100f, 60f + i * 70f, 1180f, 330f + i * 40f - i * i * 12f, p)
+        }
+        p.color = Color.WHITE
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = 120f
+        c.drawText("5165", 600f, 260f, p)
+        val band = whiteText(bmp, 1080, 2400)
+        val top = lines(Tasks.await(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(band, 0))))
+        val found = lines(Tasks.await(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmp, 0))))
+        val read = Reader.read(1080, 2400, found, top) { x, y -> bmp.getPixel(x, y) }
+        Log.i("agendago-prueba", "franja ${band.width}x${band.height}: ${top.map { it.text }} · tal cual: ${found.map { it.text }}")
+        assertEquals("${read.why} franja $top", 5165, read.seen?.cp)
     }
 
     /**
