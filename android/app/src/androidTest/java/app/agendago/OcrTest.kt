@@ -83,11 +83,16 @@ class OcrTest {
                 }
                 val end = SystemClock.elapsedRealtime() + 60_000
                 while (Scans.count() == 0 && SystemClock.elapsedRealtime() < end) Thread.sleep(300)
+                // Si falla, que diga qué había de verdad en pantalla (otra captura, leída aquí) además de lo que vio el servicio.
+                val shot = inst.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+                val texts = lines(Tasks.await(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(shot, 0))))
+                val onScreen = Reader.read(shot.width, shot.height, texts) { x, y -> shot.getPixel(x, y) }
                 val out = Scans.take()
+                val info = "$out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
                 val scans = out.getJSONArray("scans")
-                assertEquals(out.toString(), 1, scans.length())
+                assertEquals(info, 1, scans.length())
                 val s = scans.getJSONObject(0)
-                assertEquals(out.toString(), treecko, Scan(s.getString("name"), s.getInt("cp"), s.getInt("hp"), s.getInt("a"), s.getInt("d"), s.getInt("s"), s.getBoolean("lucky")))
+                assertEquals(info, treecko, Scan(s.getString("name"), s.getInt("cp"), s.getInt("hp"), s.getInt("a"), s.getInt("d"), s.getInt("s"), s.getBoolean("lucky")))
             }
         } finally {
             inst.targetContext.stopService(Intent(inst.targetContext, ScanService::class.java))

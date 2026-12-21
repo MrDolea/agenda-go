@@ -35,11 +35,13 @@ fun lines(text: Text): List<Line> =
 
 /** Lo leído en la sesión de escaneo, hasta que la web lo recoge. Vive en memoria: mientras se escanea, el servicio mantiene viva la app. */
 object Scans {
-    private val GAME = Regex("\\d\\s*/\\s*\\d+\\s*(PS|HP)")
+    private val GAME = Regex("\\d\\s*/\\s*\\d+\\s*(PS|HP)", RegexOption.IGNORE_CASE)
     private val list = LinkedHashSet<Scan>()
     private var frames = 0
     private var dump: JSONObject? = null
     private var error: String? = null
+    private val reasons = HashMap<String, Int>() // por qué no se leyó cada pantalla: motivos, nunca el texto que había
+    private var last = ""
 
     @Synchronized fun add(s: Scan) = list.add(s)
 
@@ -51,6 +53,8 @@ object Scans {
      */
     @Synchronized fun frame(why: String, lines: List<Line>, w: Int, h: Int) {
         frames++
+        reasons.merge(if (why.startsWith("barras")) "barras" else why, 1, Int::plus)
+        if (why != "ok") last = "$why · ${w}x$h · ${lines.size} textos"
         if (why == "ok" || lines.none { GAME.containsMatchIn(it.text) }) return
         if (why == "sin valoración" && dump?.getString("why").let { it != null && it != why }) return
         dump = JSONObject().put("why", why).put("w", w).put("h", h)
@@ -64,6 +68,7 @@ object Scans {
 
     @Synchronized fun take(): JSONObject {
         val out = JSONObject().put("frames", frames).put("dump", dump ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL)
+            .put("reasons", JSONObject(reasons as Map<*, *>)).put("last", last)
             .put("scans", JSONArray(list.map {
                 JSONObject().put("name", it.name).put("cp", it.cp).put("hp", it.hp).put("a", it.a).put("d", it.d).put("s", it.s).put("lucky", it.lucky)
             }))
@@ -71,6 +76,8 @@ object Scans {
         frames = 0
         dump = null
         error = null
+        reasons.clear()
+        last = ""
         return out
     }
 }
