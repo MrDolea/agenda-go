@@ -137,6 +137,31 @@ if (process.argv.includes('-v')) {
   assert.deepEqual([powered.mons[0].lvl, powered.mons[0].f, powered.mons[0].fav], [30, 'x', 1], 'subido: conserva ataques y marcas');
   const evolved = C.mergeScans(base, [raw('Grovyle', sp('grovyle'), up)]);
   assert.deepEqual([evolved.added, evolved.updated, evolved.mons[0].sp, evolved.mons[0].f, evolved.mons[0].fav], [0, 1, 'grovyle', undefined, 1], 'evolucionado: mismo Pokémon, ataques sin saber');
+
+  // Lo que la ficha enseña sin palabras (variocolor, favorito, fondo especial, fecha): se guarda y separa a dos Pokémon iguales en todo lo demás.
+  // Un Zamazenta real de incursión: PC 2167 y 123 PS.
+  const z = { name: 'Zamazenta', cp: 2167, hp: 123, a: 1, d: 2, s: 5 };
+  const all = { shiny: true, fav: true, bg: true, date: '2025 06/28' };
+  const zm = C.fromScan({ ...z, ...all });
+  assert.deepEqual([zm.sp, zm.lvl, zm.shiny, zm.fav, zm.bg, zm.date], ['zamazenta_hero', 22, 1, 1, 1, '2025 06/28']);
+  const bare = C.fromScan({ ...z, shiny: null, fav: false, bg: false, date: '' });
+  assert.deepEqual(['shiny' in bare, 'date' in bare, bare.fav, bare.bg], [false, false, undefined, undefined], '«no se sabe» no se guarda como «no»');
+  assert.equal(C.knownLines([zm, bare, C.fromScan({ ...z, shiny: false })]), ['|1', '', '|0'].map((x) => `2167|123|${sp('zamazenta_hero').n}${x}`).join('\n'), 'el almacén los separa por el color, cuando se sabe');
+  const merge = (scan, base = [zm]) => C.mergeScans(base, [{ ...z, ...scan }]);
+  assert.deepEqual([merge(all).same, merge(all).mons.length], [1, 1], 'el mismo, visto otra vez');
+  assert.deepEqual([merge({ ...all, shiny: false }).added, merge({ ...all, date: '2025 07/01' }).added], [1, 1], 'mismos IV pero otro color u otro día: es otro Pokémon');
+  const again = merge({ shiny: null, fav: false, bg: true, date: '06/28' });
+  assert.deepEqual([again.updated, again.mons.length, again.mons[0].shiny, again.mons[0].fav, again.mons[0].date], [1, 1, 1, undefined, '2025 06/28'], 'le has quitado el favorito: se actualiza, y no pierde lo que ya se sabía');
+  const old = merge(all, [{ sp: 'zamazenta_hero', cp: 2167, lvl: 22, a: 1, d: 2, s: 5, f: 'x' }]);
+  assert.deepEqual([old.updated, old.mons.length, old.mons[0].shiny, old.mons[0].f], [1, 1, 1, 'x'], 'uno guardado sin detalles los gana al volver a verlo');
+  // Sin pasar por el almacén, los destellos de la ficha solo dan una pista: se enseña como variocolor, pero no separa a nadie y lo seguro la corrige.
+  const hint = C.fromScan({ ...z, shiny: null, glint: true });
+  assert.deepEqual([hint.shiny, C.knownLines([hint]).split('|').length, C.fromScan({ ...z, shiny: false, glint: true }).shiny], [2, 3, 0]);
+  const fixed = C.mergeScans([hint], [{ ...z, shiny: false }]);
+  assert.deepEqual([fixed.updated, fixed.mons.length, fixed.mons[0].shiny], [1, 1, 0], 'la pista se corrige con lo que dice el almacén');
+  assert.deepEqual([merge({ ...all, shiny: null, glint: true }).same, merge({ ...all, shiny: null, glint: true }).mons[0].shiny], [1, 1], 'y no pisa lo seguro');
+  const pair = merge(all, [{ ...zm, shiny: undefined, fav: undefined }, zm]);
+  assert.deepEqual([pair.same, pair.mons[0].fav], [1, undefined], 'entre dos gemelos, el que se sabe del mismo color');
 }
 
 // sw.js: la red va primero y la copia guardada solo sirve cuando no hay conexión.

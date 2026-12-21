@@ -417,7 +417,7 @@ export function importMons(text) {
       sp: sp.id, cp: cp ?? calcCP(sp, a, d, s, lvl), lvl, a, d, s, f: mv('f'), c1: mv('c1'), c2: mv('c2'),
       sh: num(shv) === 1 || /shadow|oscur/i.test(shv) ? 1 : undefined,
       pu: num(shv) === 2 || /purif/i.test(shv) ? 1 : undefined,
-      lu: on(g('lu')) ? 1 : undefined, fav: on(g('fav')) ? 1 : undefined, shiny: on(g('shiny')) ? 1 : undefined,
+      lu: on(g('lu')) ? 1 : undefined, fav: on(g('fav')) ? 1 : undefined, shiny: col.shiny >= 0 ? +on(g('shiny')) : undefined,
     });
   }
   return { mons, skipped, hasShiny: col.shiny >= 0 };
@@ -428,8 +428,11 @@ export function importMons(text) {
 // El nombre no dice la forma (Alola, Galar…): vale la primera de ese número cuyo PC y PS cuadran con lo leído a algún nivel.
 // Si no cuadra ninguna, la lectura estaba mal (o el nombre es un mote) y se descarta en vez de guardar un dato falso.
 const hpOf = (sp, s, lvl) => Math.max(10, Math.floor((sp.s + s) * cpmAt(lvl)));
-// Lo que la app Android necesita para reconocer sobre el juego un Pokémon ya guardado: «PC|PS|nombre», uno por línea.
-export const knownLines = (mons) => mons.filter((m) => BY[m.sp]).map((m) => `${m.cp}|${hpOf(BY[m.sp], m.s, m.lvl)}|${BY[m.sp].n}`).join('\n');
+// Lo que la app Android necesita para reconocer sobre el juego un Pokémon ya guardado: «PC|PS|nombre», uno por línea;
+// y «|1» o «|0» detrás si se sabe seguro si es variocolor, que en el almacén es lo único que separa a dos iguales en nombre y PC.
+// Variocolor: 1 o 0, dicho por el almacén del juego o por un archivo (seguro); 2, solo una pista (destellos vistos en la ficha), que no separa a nadie.
+const sure = (m) => m.shiny === 0 || m.shiny === 1;
+export const knownLines = (mons) => mons.filter((m) => BY[m.sp]).map((m) => `${m.cp}|${hpOf(BY[m.sp], m.s, m.lvl)}|${BY[m.sp].n}${sure(m) ? `|${m.shiny}` : ''}`).join('\n');
 
 // ¿Están las cifras de `part` dentro de `whole`, en ese orden? Es lo que queda a la vista de un PC cuando el Pokémon tapa alguna cifra.
 const within = (part, whole) => {
@@ -438,16 +441,19 @@ const within = (part, whole) => {
   return i === part.length;
 };
 
-export function fromScan({ name, cp, hp, a, d, s, lucky }) {
+export function fromScan({ name, cp, hp, a, d, s, lucky, shiny, glint, fav, bg, date }) {
   const named = findSpecies(name)[0];
   if (!named) return null;
+  // Lo que la ficha enseña sin palabras: variocolor, favorito, fondo especial y fecha de captura. Solo lo que la app manda:
+  // una versión anterior no manda nada, y del variocolor puede mandar «no se sabe», que no es lo mismo que «no».
+  const more = { ...(shiny != null ? { shiny: +!!shiny } : glint && { shiny: 2 }), ...(fav != null && { fav: fav ? 1 : undefined }), ...(bg != null && { bg: bg ? 1 : undefined }), ...(date && { date }) };
   const forms = BYDEX[named.dex].filter((x) => !x.mg).sort((x, y) => (y === named) - (x === named));
   const hidden = new Map(); // con los PS leídos: los PC posibles que conservan las cifras del leído
   for (const sp of forms)
     for (let lvl = 1; lvl <= 51; lvl += 0.5) {
       if (hp && hpOf(sp, s, lvl) !== hp) continue;
       const real = calcCP(sp, a, d, s, lvl);
-      const mon = { sp: sp.id, cp: real, lvl, a, d, s, lu: lucky ? 1 : undefined };
+      const mon = { sp: sp.id, cp: real, lvl, a, d, s, lu: lucky ? 1 : undefined, ...more };
       if (real === cp) return mon;
       if (hp && `${real}`.length > `${cp}`.length && within(`${cp}`, `${real}`)) hidden.set(`${sp.id} ${real}`, mon);
     }
@@ -456,7 +462,11 @@ export function fromScan({ name, cp, hp, a, d, s, lucky }) {
 }
 
 // Une lo leído con la colección. Mismo Pokémon = mismos IV dentro de su línea evolutiva: así se reconoce al que has subido o evolucionado.
-// shortcut: dos Pokémon de la misma línea con IV idénticos se toman por uno solo. Distinguirlos pediría otro dato (fecha de captura) si llega a molestar.
+// Dos con los mismos IV (pasa: los de incursión se parecen mucho) se separan por lo que nunca cambia: la fecha de captura y si es variocolor,
+// cuando los dos lo traen. La fecha puede llegar sin el año si no se leyó entero.
+// shortcut: dos de la misma línea con IV, fecha y color idénticos se toman por uno solo, aunque uno lleve fondo especial o traje:
+// el fondo se mide a ojo y el traje no se ve en ninguna pantalla. Separarlos por peso y altura si llega a molestar.
+const sameDate = (a, b) => !a || !b || a.endsWith(b) || b.endsWith(a);
 export function mergeScans(mons, scans) {
   const out = [...mons];
   const res = { mons: out, added: 0, updated: 0, same: 0, unknown: [] };
@@ -464,16 +474,19 @@ export function mergeScans(mons, scans) {
     const m = fromScan(raw);
     if (!m) { res.unknown.push(raw.name); continue; }
     const line = sameLine(BY[m.sp]);
-    const i = out.findIndex((x) => x.a === m.a && x.d === m.d && x.s === m.s && line.has(x.sp));
+    const twins = out.flatMap((x, i) => (x.a === m.a && x.d === m.d && x.s === m.s && line.has(x.sp) && sameDate(x.date, m.date) && (!sure(x) || !sure(m) || x.shiny === m.shiny) ? [i] : []));
+    // Si hay varios, antes el que se sabe del mismo color que uno del que no se sabe.
+    const i = twins.find((k) => sure(out[k]) && sure(m)) ?? twins[0];
     const old = out[i];
-    if (!old) { out.push(m); res.added++; }
-    // Mismo PC con otro nivel: venía de un archivo con el nivel aproximado. Los PS leídos lo fijan, y con él que el círculo lo reconozca.
-    else if (old.sp === m.sp && old.cp === m.cp && (old.lvl === m.lvl || !raw.hp)) res.same++;
-    else {
-      // Al evolucionar cambian los ataques y no sabemos cuáles le han tocado.
-      out[i] = { ...old, ...(old.sp === m.sp ? {} : { f: undefined, c1: undefined, c2: undefined }), sp: m.sp, cp: m.cp, lvl: m.lvl, lu: m.lu || old.lu };
-      res.updated++;
-    }
+    if (!old) { out.push(m); res.added++; continue; }
+    // Sin PS leídos, el nivel sale solo del PC y es una suposición: vale el que ya había.
+    // Con ellos se fija, aunque el PC no cambie: venía de un archivo con el nivel aproximado, y sin el bueno el juego no lo reconoce como guardado.
+    const guess = old.sp === m.sp && old.cp === m.cp && !raw.hp;
+    // Al evolucionar cambian los ataques y no sabemos cuáles le han tocado.
+    const next = { ...old, ...(old.sp === m.sp ? {} : { f: undefined, c1: undefined, c2: undefined }), ...m, lvl: guess ? old.lvl : m.lvl, lu: m.lu || old.lu, date: (old.date || '').length > (m.date || '').length ? old.date : m.date,
+      ...(m.shiny === 2 && sure(old) && { shiny: old.shiny }) }; // una pista no pisa lo que ya se sabía seguro
+    if (JSON.stringify(next) === JSON.stringify(old)) res.same++;
+    else { out[i] = next; res.updated++; }
   }
   return res;
 }

@@ -20,15 +20,17 @@ export const TYPE_ES = { normal: 'Normal', fighting: 'Lucha', flying: 'Volador',
 export const TYPE_COLOR = { normal: '#9fa19f', fighting: '#ff8000', flying: '#81b9ef', poison: '#9141cb', ground: '#915121', rock: '#afa981', bug: '#91a119', ghost: '#704170', steel: '#60a1b8', fire: '#e62829', water: '#2980ef', grass: '#3fa129', electric: '#fac000', psychic: '#ef4179', ice: '#3dcef3', dragon: '#5060e1', dark: '#624d4e', fairy: '#ef70ef' };
 export const typeIcon = (t) => `${ASSETS}Types/POKEMON_TYPE_${t.toUpperCase()}.png`;
 
-const FORM_ICON = [['mega_x', 'MEGA_X'], ['mega_y', 'MEGA_Y'], ['mega', 'MEGA'], ['primal', 'PRIMAL'], ['alolan', 'ALOLA'], ['galarian', 'GALARIAN'], ['hisuian', 'HISUIAN'], ['paldean', 'PALDEA']];
+const FORM_ICON = [['mega_x', 'MEGA_X'], ['mega_y', 'MEGA_Y'], ['mega', 'MEGA'], ['primal', 'PRIMAL'], ['alolan', 'ALOLA'], ['galarian', 'GALARIAN'], ['hisuian', 'HISUIAN'], ['paldean', 'PALDEA'],
+  ['hero', 'HERO'], ['crowned_sword', 'CROWNED_SWORD'], ['crowned_shield', 'CROWNED_SHIELD']]; // Zacian y Zamazenta: con y sin corona se ven distintos
 // Icono de una especie y sus repuestos. Primero el de los archivos del juego, que viene recortado al contorno (el del calendario trae mucho margen
 // y los Pokémon pequeños se ven diminutos), siempre que la forma sea segura; después el del calendario, LeekDuck (megas nuevas) y la especie base.
-export function spriteUrl(sp, src) {
+// `shiny`: la imagen del variocolor, si el juego la tiene; si no, cae a la normal.
+export function spriteUrl(sp, src, shiny) {
   const base = `${ASSETS}Pokemon/Addressable%20Assets/pm${sp.dex}.icon.png`;
   const form = FORM_ICON.find(([k]) => sp.id.endsWith('_' + k));
   // Las formas sin icono conocido (Origen, Tótem…) llevan paréntesis en el nombre inglés: para esas manda la imagen del calendario.
   const own = form ? base.replace('.icon', `.f${form[1]}.icon`) : !sp.en.includes('(') && base;
-  const chain = [...new Set([own, safeUrl(src), form && `https://cdn.leekduck.com/assets/img/pokemon_icons/pm${sp.dex}.f${form[1]}.icon.png`, base].filter(Boolean))];
+  const chain = [...new Set([shiny && own && own.replace('.icon', '.s.icon'), own, safeUrl(src), form && `https://cdn.leekduck.com/assets/img/pokemon_icons/pm${sp.dex}.f${form[1]}.icon.png`, base].filter(Boolean))];
   return { src: chain[0], fb: chain.slice(1).join(' ') };
 }
 

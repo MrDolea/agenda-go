@@ -29,14 +29,16 @@ const PATHS = {
   chevron: '<path d="m9 6 6 6-6 6"/>',
   flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
   sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
   clover: '<path d="M16.17 7.83 2 22"/><path d="M4.02 12a2.827 2.827 0 1 1 3.81-4.17A2.827 2.827 0 1 1 12 4.02a2.827 2.827 0 1 1 4.17 3.81A2.827 2.827 0 1 1 19.98 12a2.827 2.827 0 1 1-3.81 4.17A2.827 2.827 0 1 1 12 19.98a2.827 2.827 0 1 1-4.17-3.81A1 1 0 1 1 4 12"/><path d="m7.83 7.83 8.34 8.34"/>',
 };
 const ico = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
 // Marca con significado (oscuro, shiny, con suerte): lleva nombre para los lectores de pantalla.
 const mark = (n, label) => `<svg class="i" viewBox="0 0 24 24" role="img" aria-label="${label}">${PATHS[n]}</svg>`;
 const DARK = mark('flame', 'Oscuro');
-const sprite = (sp, src, cls = 'sp') => {
-  const u = spriteUrl(sp, src);
+const sprite = (sp, src, cls = 'sp', shiny) => {
+  const u = spriteUrl(sp, src, shiny);
   return `<img class="${cls}" src="${esc(u.src)}" data-fb="${esc(u.fb)}" alt="" loading="lazy" decoding="async">`;
 };
 const tyIcon = (t, size = 20) => `<img src="${typeIcon(t)}" width="${size}" height="${size}" alt="${TYPE_ES[t]}" loading="lazy">`;
@@ -50,7 +52,7 @@ const moves = (r) => `${esc(C.move(r.f).n)} · ${esc(C.move(r.c).n)}`;
 function tile(sp, o) {
   const mega = /^Mega /.test(sp.n); // «Mega» va de etiqueta para que el nombre quepa
   const tag = (mega ? 'Mega' : '') + (o.tag || '');
-  return `<a class="tile" href="${o.href}" style="--tc:${TYPE_COLOR[o.type || sp.t[0]]}"${o.boss ? ` data-boss="${o.boss}"` : ''}>${sprite(sp, o.img)}${tag ? `<span class="tg">${tag}</span>` : ''}<span class="r"${o.chip == null ? ' hidden' : ''}>${o.chip ?? ''}</span><span class="m"><b>${esc(mega ? sp.n.slice(5) : sp.n)}</b>${o.sub ? `<span>${o.sub}</span>` : ''}</span></a>`;
+  return `<a class="tile" href="${o.href}" style="--tc:${TYPE_COLOR[o.type || sp.t[0]]}"${o.boss ? ` data-boss="${o.boss}"` : ''}>${sprite(sp, o.img, 'sp', o.shiny)}${tag ? `<span class="tg">${tag}</span>` : ''}<span class="r"${o.chip == null ? ' hidden' : ''}>${o.chip ?? ''}</span><span class="m"><b>${esc(mega ? sp.n.slice(5) : sp.n)}</b>${o.sub ? `<span>${o.sub}</span>` : ''}</span></a>`;
 }
 // La puntuación de tu equipo contra cada jefe se calcula después de pintar (ver fillScores).
 const bossTile = (b) => tile(b.sp, { href: `#j/${bossKey(b)}`, img: b.img, tag: (b.tier === 'mega' ? '' : tierTag(b.tier)) + (b.shadow ? DARK : ''), boss: S.mons.length ? bossKey(b) : '', sub: `Débil a ${C.weaknesses(b.sp.t).slice(0, 2).map((w) => tyIcon(w.t, 16)).join('')}` });
@@ -60,10 +62,11 @@ const bossRow = (b) => `<a class="brow" href="#j/${bossKey(b)}" data-boss="${bos
 function teamTile(r, ref) {
   const i = r.m ? monIndex().get(r.m) : null;
   const dark = r.m ? r.m.sh : r.sh;
-  return tile(r.sp, { href: i != null ? `#p/${i}` : `#s/${r.sp.id}/${dark ? 's' : ''}`, type: C.move(r.c).t, chip: `${pct(r, ref)} %`, tag: dark ? DARK : '', sub: esc(C.move(r.c).n) });
+  return tile(r.sp, { href: i != null ? `#p/${i}` : `#s/${r.sp.id}/${dark ? 's' : ''}`, type: C.move(r.c).t, chip: `${pct(r, ref)} %`, tag: dark ? DARK : '', shiny: r.m?.shiny, sub: esc(C.move(r.c).n) });
 }
 const upSub = (x) => `PC ${fmtN(x.m.cp)} · nv ${String(x.target).replace('.', ',')}`;
-const monTile = (m, o) => tile(o.sp || C.species(m.sp), { href: `#p/${monIndex().get(m)}`, tag: (m.sh ? DARK : '') + (m.lu ? mark('clover', 'Con suerte') : ''), ...o });
+// Cada uno de los tuyos sale como es: el variocolor con su imagen y su marca, y el de fondo especial con la suya. Así no se confunden dos iguales.
+const monTile = (m, o) => tile(o.sp || C.species(m.sp), { href: `#p/${monIndex().get(m)}`, shiny: m.shiny, tag: (m.sh ? DARK : '') + (m.shiny ? mark('sparkles', 'Variocolor') : '') + (m.lu ? mark('clover', 'Con suerte') : '') + (m.bg ? mark('image', 'Fondo especial') : ''), ...o });
 
 function card(e, now) {
   const live = isLive(e, now);
@@ -189,8 +192,8 @@ function scanPage(what) {
     return `<header class="dh"><h1>No he leído ninguno</h1></header>
       <p class="what">${scanLast.unknown.length ? `He visto ${scanLast.unknown.length}, pero sus datos no cuadraban. Si llevan mote, quítaselo o no los reconoceré.` : 'La valoración tiene que estar abierta, con las tres barras a la vista.'}</p>
       ${go('Volver a intentarlo')}<button class="btn wide" type="button" data-diag>Enviar diagnóstico</button>`;
-  // El círculo depende de la app instalada y de un permiso de Android: la página dice en cuál de los tres casos estás.
-  const app = window.Android.info ? JSON.parse(window.Android.info()) : null; // sin info(): una versión anterior al círculo
+  // Lo que se pinta sobre el juego depende de la app instalada y de un permiso de Android: la página dice en qué caso estás.
+  const app = window.Android.info ? JSON.parse(window.Android.info()) : null; // sin info(): una versión que no pinta nada sobre el juego
   // Los ajustes de Android, con el nombre que tienen en el móvil: en inglés si el móvil está en inglés.
   const [allow, restricted, unlock] = navigator.language.startsWith('es')
     ? ['Permitir mostrar sobre otras apps', 'Ajuste restringido', 'Permitir ajustes restringidos']
@@ -199,23 +202,25 @@ function scanPage(what) {
   // Falta el permiso: la página se dedica solo a conseguirlo. Es un ajuste especial de Android, que no sale entre los permisos normales de la app.
   if (app && !app.overlay)
     return `<header class="dh"><h1>Escanear</h1></header>
-      <p class="what">Para ver el círculo sobre el juego, Android pide un permiso.</p>
-      <ol class="steps"><li><b>Toca «Activar el círculo»</b><span>Se abre una lista de apps.</span></li>
+      <p class="what">Para pintar sobre el juego, Android pide un permiso.</p>
+      <ol class="steps"><li><b>Toca «Dar el permiso»</b><span>Se abre una lista de apps.</span></li>
       <li><b>Busca Agenda GO, no Pokémon GO</b><span>El permiso es para esta app. Activa «${allow}» y vuelve aquí.</span></li>
       <li><b>¿Sale en gris o avisa «${restricted}»?</b><span><button class="lnk" type="button" data-overlay="app">Abre la ficha de la app</button>, toca los tres puntos de arriba y elige «${unlock}». Después repite el paso 2.</span></li></ol>
-      <button class="btn p wide" type="button" data-overlay>Activar el círculo</button>${go('Escanear sin círculo', '')}${about}`;
-  const start = !app
-    ? `<p class="what">La app instalada es antigua. Con la nueva, el círculo se activa desde aquí.</p>
-      <a class="btn p wide" href="${APK}">${ico('install')}Descargar la versión nueva</a>${go('Escanear sin círculo', '')}
-      <p class="note">Antes de instalarla, desinstala la que tienes.</p>`
-    : `<p class="on"><i class="mk ok">${ico('keep')}</i>Círculo activado</p>${go('Empezar')}${about}`;
+      <button class="btn p wide" type="button" data-overlay>Dar el permiso</button>${go('Escanear sin él', '')}${about}`;
+  // La app instalada es anterior al marco y a las marcas del almacén (o a todo lo que se pinta sobre el juego): se ofrece la nueva.
+  if (!app?.marks)
+    return `<header class="dh"><h1>Escanear</h1></header>
+      <p class="what">Hay versión nueva: marco de color en cada Pokémon y marcas en tu almacén.</p>
+      <a class="btn p wide" href="${APK}">${ico('install')}Descargar la versión nueva</a>${go('Escanear con la que tengo', '')}
+      <p class="note">Antes de instalarla, desinstala la que tienes. Se borra lo escaneado hasta ahora.</p>${about}`;
   return `<header class="dh"><h1>Escanear</h1></header>
-    <p class="what">Un círculo sobre el juego te dice si cada Pokémon ya está guardado.</p>
+    <p class="what">Sobre el juego verás cuáles tienes ya guardados.</p>
     <ol class="steps"><li><b>Acepta la captura</b><span>Android lo pide cada vez.</span></li>
-    <li><b>Ordena tu almacén por recientes</b><span>Al llegar al primero ya guardado, estás al día.</span></li>
-    <li><b>Abre un Pokémon</b><span class="mks"><i class="mk">${ico('plus')}</i>nuevo<i class="mk ok">${ico('keep')}</i>ya guardado</span></li>
-    <li><b>Valora los nuevos</b><span>Vibra y el círculo pasa a guardado.</span></li>
-    <li><b>Vuelve a Agenda GO</b><span>Tu colección se actualiza sola.</span></li></ol>${start}`;
+    <li><b>Abre tu almacén</b><span class="mks"><i class="mk yes">${ico('keep')}</i>guardado<i class="mk no">${ico('x')}</i>sin guardar</span></li>
+    <li><b>Abre uno sin guardar</b><span>El marco sale rojo.</span></li>
+    <li><b>Valóralo</b><span>Vibra y el marco pasa a verde.</span></li>
+    <li><b>Vuelve a Agenda GO</b><span>Tu colección se actualiza sola.</span></li></ol>
+    ${go('Empezar')}${about}`;
 }
 function onScans() {
   const r = JSON.parse(window.Android.takeScans());
@@ -352,8 +357,8 @@ function monPage(i) {
   const why = { transfer: () => esc(v.row.why), power: () => `${goal(v.row.k)} · ${fmtN(v.row.dust)} polvos hasta nivel ${v.row.target}${v.row.target > 40 ? ' (caramelos XL)' : ''}`, evolve: () => `A ${esc(v.row.to.n)}${v.row.candy ? ` por ${v.row.candy} caramelos` : ''}: ${goal(v.row.k)}`, keep: () => 'Nada que hacer con él ahora.' }[v.kind]();
   const bar = (n, val) => `<span>${n}</span><i style="--p:${val / 15}"></i><b>${val}</b>`;
   const mv = [m.f, m.c1, m.c2].map((x) => x && C.move(x)).filter(Boolean);
-  let h = `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big')}<h1>${esc(sp.n)}</h1>
-    <p class="meta"><span class="tag strong">PC ${fmtN(m.cp)}</span><span class="tag">Nivel ${m.lvl}</span>${[m.sh && 'Oscuro', m.pu && 'Purificado', m.lu && 'Con suerte', m.fav && 'Favorito'].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('')}</p></header>
+  let h = `<header class="dh" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'big', m.shiny)}<h1>${esc(sp.n)}</h1>
+    <p class="meta"><span class="tag strong">PC ${fmtN(m.cp)}</span><span class="tag">Nivel ${m.lvl}</span>${[m.sh && 'Oscuro', m.pu && 'Purificado', m.shiny && 'Variocolor', m.bg && 'Fondo especial', m.lu && 'Con suerte', m.fav && 'Favorito', m.date && `Capturado ${esc(m.date.split(' ').reverse().join('/'))}`].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('')}</p></header>
     <div class="vd ${v.kind}">${ico(v.kind)}<div><b>${VERDICT[v.kind]}</b><span>${why}</span></div></div>
     <div class="ivs"><div class="ivp"><b>${ivPct(m)}</b><span>% IV</span></div><div class="iv">${bar('Atq', m.a)}${bar('Def', m.d)}${bar('PS', m.s)}</div></div>`;
   if (mv.length) h += sec('Ataques', `<div class="rks">${mv.map((x) => `<span class="rk">${tyIcon(x.t, 22)}${esc(x.n)}</span>`).join('')}</div>`);
@@ -560,7 +565,7 @@ function onClick(ev) {
   else if ((el = hit('[data-more]'))) { ui[el.dataset.more] += 60; if (el.dataset.more === 'limAll') $('#all').innerHTML = allGrid(); else render(); }
   else if (hit('[data-scan]')) location.hash = '#x';
   else if (hit('[data-scan-go]')) {
-    window.Android.setKnown?.(S.meta.demo ? '' : C.knownLines(S.mons)); // las versiones anteriores de la app no tienen círculo
+    window.Android.setKnown?.(S.meta.demo ? '' : C.knownLines(S.mons)); // las versiones anteriores de la app no pintan nada sobre el juego
     window.Android.startScan();
   }
   else if ((el = hit('[data-overlay]'))) window.Android.askOverlay(el.dataset.overlay === 'app');
@@ -620,7 +625,7 @@ async function boot() {
   };
   document.addEventListener('visibilitychange', () => again(true));
   addEventListener('scans', onScans); // la app Android avisa al volver del juego
-  addEventListener('app', () => { if (location.hash === '#x') route(); }); // y cada vez que vuelves a ella: el permiso del círculo puede haber cambiado
+  addEventListener('app', () => { if (location.hash === '#x') route(); }); // y cada vez que vuelves a ella: el permiso de pintar sobre el juego puede haber cambiado
   addEventListener('appinstalled', () => { installEvt = null; if (tab === 'hoy' && detail.hidden) render(); });
   navigator.serviceWorker?.register('sw.js').catch(() => {}); // sin él la app funciona igual, solo que no abre sin conexión
   setInterval(() => { again(); if (detail.hidden && scrollY < 40 && tab === 'hoy' && S.events.length && !$$('.rail', view).some((r) => r.scrollLeft > 0)) render(); }, 60000);
