@@ -82,7 +82,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        web.evaluateJavascript("dispatchEvent(new Event('app'))", null) // al volver de Ajustes puede haber cambiado el permiso del círculo
+        web.evaluateJavascript("dispatchEvent(new Event('app'))", null) // al volver de Ajustes puede haber cambiado el permiso de pintar sobre el juego
         if (!away) return
         away = false
         scanning = false
@@ -120,13 +120,13 @@ class MainActivity : Activity() {
             else capture()
         }
 
-        /** Lo que la web enseña antes de escanear: la versión, si Android deja pintar el círculo sobre el juego, y el móvil (para el diagnóstico). */
+        /** Lo que la web enseña antes de escanear: la versión, si Android deja pintar sobre el juego, que esta versión pone marco y marcas, y el móvil (para el diagnóstico). */
         @JavascriptInterface
         fun info(): String = JSONObject().put("version", packageManager.getPackageInfo(packageName, 0).versionName)
-            .put("overlay", Settings.canDrawOverlays(this@MainActivity)).put("android", Build.VERSION.RELEASE)
+            .put("overlay", Settings.canDrawOverlays(this@MainActivity)).put("marks", true).put("android", Build.VERSION.RELEASE)
             .put("device", "${Build.MANUFACTURER} ${Build.MODEL}").toString()
 
-        /** Abre la pantalla de Android donde se permite el círculo; con `app`, o si este móvil no la tiene, la ficha de la app en Ajustes. */
+        /** Abre la pantalla de Android donde se permite pintar sobre otras apps; con `app`, o si este móvil no la tiene, la ficha de la app en Ajustes. */
         @JavascriptInterface
         fun askOverlay(app: Boolean) = runOnUiThread {
             val me = Uri.parse("package:$packageName")
@@ -138,7 +138,7 @@ class MainActivity : Activity() {
             }
         }
 
-        /** Los Pokémon ya guardados (uno por línea, «PC|PS|nombre»), para que el círculo los reconozca sobre el juego. */
+        /** Los Pokémon ya guardados (uno por línea, «PC|PS|nombre|variocolor»), para reconocerlos sobre el juego. */
         @JavascriptInterface
         fun setKnown(text: String) = Scans.setKnown(text)
 

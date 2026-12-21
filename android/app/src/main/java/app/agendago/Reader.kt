@@ -1,8 +1,11 @@
 package app.agendago
 
 import java.text.Normalizer
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Una línea de texto leída en la pantalla, con su caja en píxeles. */
 data class Line(val text: String, val l: Int, val t: Int, val r: Int, val b: Int)
@@ -13,8 +16,17 @@ data class Scan(val name: String, val cp: Int, val hp: Int, val a: Int, val d: I
 /** La cabecera de la ficha, que se ve con la valoración abierta o sin ella: basta para saber si ese Pokémon ya está guardado. */
 data class Seen(val name: String, val cp: Int, val hp: Int)
 
+/**
+ * Lo que la ficha enseña sin palabras: la estrella de favorito, cuántos destellos de variocolor hay a la vista,
+ * cuánto borde nítido tiene el fondo (los fondos normales están desenfocados) y la etiqueta con la fecha de captura.
+ */
+data class More(val fav: Boolean, val sparkles: Int, val sharp: Int, val date: String)
+
+/** Una casilla del almacén: lo que la lista deja ver de cada Pokémon, y el punto donde va su marca (sobre su barra de vida). */
+data class Tile(val name: String, val cp: Int, val shiny: Boolean, val fav: Boolean, val x: Int, val y: Int)
+
 /** La lectura, o el motivo por el que esta pantalla no vale; y la cabecera, si la pantalla es la ficha de un Pokémon. */
-class Read(val scan: Scan?, val why: String, val seen: Seen? = null)
+class Read(val scan: Scan?, val why: String, val seen: Seen? = null, val more: More? = null)
 
 /**
  * Lee la ficha del juego a partir del texto ya reconocido y de los píxeles. No depende de Android: se prueba con pantallas dibujadas.
@@ -24,6 +36,9 @@ object Reader {
     private val CP = Regex("^\\D{0,3}(\\d{2,5})$")
     private val HP = Regex("(\\d{1,3})\\s*/\\s*(\\d{1,3})")
     private val LUCKY = Regex("suerte|lucky")
+    private val YEAR = Regex("^20\\d\\d$")
+    private val DAY = Regex("^\\d{1,2}/\\d{1,2}$")
+    private const val RING = 32
 
     /** La franja de arriba que se relee en blanco y negro, en centésimas del alto: ahí está el PC. */
     const val TOP = 22
@@ -50,7 +65,123 @@ object Reader {
         if (seen == null) return Read(null, miss)
         val (a, d, s) = bars.map { (15.0 * it.first / it.second).roundToInt() }
         val lucky = lines.any { LUCKY.containsMatchIn(norm(it.text)) }
-        return Read(Scan(seen.name, seen.cp, seen.hp, a, d, s, lucky), "ok", seen)
+        return Read(Scan(seen.name, seen.cp, seen.hp, a, d, s, lucky), "ok", seen, more(w, h, lines, px))
+    }
+
+    /**
+     * Las casillas del almacén que hay a la vista: cada PC con el nombre que tiene debajo. `lines` son aquí palabras sueltas.
+     * Con menos de seis no es el almacén (la ficha también tiene cifras con texto debajo: los caramelos).
+     * El juego marca al variocolor con tres destellos verde azulado bajo el PC, a la izquierda, y al favorito con una estrella dorada, a la derecha.
+     * Medido sobre una captura real del almacén: unos 165-235 píxeles de destello y 230-255 de estrella por cada 756 de ancho; sin marca, menos de 10.
+     */
+    fun grid(w: Int, h: Int, lines: List<Line>, px: (Int, Int) -> Int): List<Tile> {
+        val unit = w * w / 9500 // esos iconos crecen con la pantalla
+        val tiles = lines.mapNotNull { c ->
+            val cp = CP.find(c.text.replace(" ", ""))?.groupValues?.get(1)?.toInt() ?: return@mapNotNull null
+            val cx = (c.l + c.r) / 2
+            val name = lines.filter { it.t > c.b && it.t - c.b < h * 14 / 100 && abs((it.l + it.r) / 2 - cx) < w * 12 / 100 && norm(it.text).length >= 3 }
+                .minByOrNull { it.t } ?: return@mapNotNull null
+            val shiny = count(w, h, cx - w * 12 / 100, c.b - h * 3 / 1000, cx - w / 200, c.b + h * 32 / 1000, px, ::teal)
+            val fav = count(w, h, cx + w * 45 / 1000, c.b - h / 100, cx + w * 14 / 100, c.b + h * 2 / 100, px, ::gold)
+            // Con tope: un Pokémon de ese mismo color llenaría la zona entera, y eso no es el icono.
+            Tile(name.text.trim(), cp, shiny in unit..unit * 6, fav in unit * 2..unit * 8, cx, name.b + h * 16 / 1000)
+        }
+        return if (tiles.size >= 6) tiles else emptyList()
+    }
+
+    /** Lo que la ficha enseña sin palabras. Se mira por encima de la tarjeta blanca, donde están el Pokémon y su fondo. */
+    private fun more(w: Int, h: Int, lines: List<Line>, px: (Int, Int) -> Int): More {
+        val l = w * 86 / 100
+        val t = h * 55 / 1000
+        val r = w * 945 / 1000
+        val b = h * 97 / 1000
+        // La estrella de arriba a la derecha: rellena de dorado si es favorito, solo el contorno blanco si no.
+        val fav = count(w, h, l, t, r, b, px, ::gold) * 100 >= (r - l) * (b - t) * 15
+        // La etiqueta naranja de la derecha: el año y, debajo, el día.
+        val date = listOfNotNull(lines.find { it.l > w * 6 / 10 && YEAR.matches(it.text.trim()) }, lines.find { it.l > w * 6 / 10 && DAY.matches(it.text.trim()) })
+        return More(fav, sparkles(w, h, px), sharp(w, h, px), date.joinToString(" ") { it.text.trim() })
+    }
+
+    /**
+     * Cuántos destellos hay alrededor del Pokémon: la ficha de un variocolor los suelta sin parar, y no lleva ningún icono fijo que lo diga.
+     * Un destello es una estrella de cuatro puntas, girada de cualquier manera: en un anillo alrededor de su centro claro
+     * hay cuatro picos a 90° y, entre ellos, cuatro valles. Una mancha lisa, una raya o el arco del nivel no lo cumplen.
+     * No se mira donde están el PC, la estrella y la cámara, ni donde este escáner pinta su etiqueta.
+     */
+    fun sparkles(w: Int, h: Int, px: (Int, Int) -> Int): Int {
+        val rings = listOf(w / 150, w / 90, w / 55).map { d -> Array(RING) { k -> intArrayOf((d * cos(2 * PI * k / RING)).roundToInt(), (d * sin(2 * PI * k / RING)).roundToInt()) } }
+        val far = rings[2]
+        val cores = ArrayList<IntArray>()
+        val v = IntArray(RING)
+        fun at(x: Int, y: Int) = lo(px(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1)))
+        for (y in h * 2 / 100 until h * 31 / 100) for (x in w * 3 / 100 until w * 97 / 100) {
+            val label = x < w / 2 && y < h * 95 / 1000
+            val cp = x in w * 28 / 100..w * 72 / 100 && y in h * 45 / 1000..h * 95 / 1000
+            val icons = x > w * 82 / 100 && y in h * 45 / 1000..h * 17 / 100
+            if (label || cp || icons) continue
+            val c = at(x, y)
+            if (c < 205) continue
+            if (minOf(at(x + far[0][0], y + far[0][1]), at(x + far[3][0], y + far[3][1]), at(x + far[5][0], y + far[5][1])) >= c - 25) continue // liso
+            if (cores.any { abs(it[0] - x) < w / 40 && abs(it[1] - y) < w / 40 }) continue // ese ya está contado
+            val star = rings.any { ring ->
+                for (k in 0 until RING) v[k] = at(x + ring[k][0], y + ring[k][1])
+                val turns = 0 until RING / 4 // las cuatro puntas pueden caer en cualquier giro
+                turns.any { o ->
+                    var arms = 255
+                    var gaps = 0
+                    for (i in 0 until 4) {
+                        arms = minOf(arms, v[o + i * 8])
+                        for (j in 3..5) gaps = maxOf(gaps, v[(o + j + i * 8) % RING])
+                    }
+                    arms - gaps >= 40 && c >= arms
+                }
+            }
+            if (star) cores.add(intArrayOf(x, y))
+        }
+        return cores.size
+    }
+
+    /**
+     * Cuánto borde nítido hay en el fondo, en milésimas: la mayor de tres zonas donde no suele llegar el Pokémon (arriba a la derecha y los dos lados).
+     * Medido sobre fichas reales: un fondo normal, desenfocado, da de 0 a 5; uno especial, que es un dibujo, de 22 a 39.
+     * Lo blanco no cuenta: son destellos o letras. Las zonas esquivan el marco y la etiqueta que pinta este escáner.
+     * shortcut: un Pokémon tan ancho que llegue a los lados pasa por dibujo; se toma la medida más baja de todas las miradas, por si se mueve.
+     */
+    fun sharp(w: Int, h: Int, px: (Int, Int) -> Int): Int {
+        val k = maxOf(2, (w + 189) / 378) // el paso crece con la pantalla, para medir lo mismo en todas
+        fun zone(l: Int, t: Int, r: Int, b: Int): Int {
+            var n = 0
+            var all = 0
+            for (y in t until b step k) for (x in l until r step k) {
+                all++
+                val p = px(x, y)
+                val q = px(x + k, y)
+                val s = px(x, y + k)
+                if (lo(p) >= 225 || lo(q) >= 225 || lo(s) >= 225) continue
+                if (abs(lum(p) - lum(q)) >= 28 || abs(lum(p) - lum(s)) >= 28) n++
+            }
+            return 1000 * n / all
+        }
+        return maxOf(zone(w / 2, h * 15 / 1000, w * 97 / 100, h * 4 / 100), zone(w * 3 / 100, h * 12 / 100, w / 10, h * 24 / 100), zone(w * 9 / 10, h * 17 / 100, w * 97 / 100, h * 24 / 100))
+    }
+
+    private fun lo(c: Int) = minOf(c shr 16 and 255, c shr 8 and 255, c and 255)
+    private fun lum(c: Int) = ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10
+
+    /** El verde azulado oscuro de los destellos con que el almacén marca al variocolor. */
+    private fun teal(c: Int): Boolean {
+        val r = c shr 16 and 255
+        val b = c and 255
+        return r <= 70 && (c shr 8 and 255) in 70..125 && b in 100..150 && b - r >= 55
+    }
+
+    /** El dorado de la estrella de favorito. */
+    private fun gold(c: Int) = (c shr 16 and 255) >= 215 && (c shr 8 and 255) in 150..215 && (c and 255) <= 70
+
+    private fun count(w: Int, h: Int, l: Int, t: Int, r: Int, b: Int, px: (Int, Int) -> Int, hit: (Int) -> Boolean): Int {
+        var n = 0
+        for (y in maxOf(0, t) until minOf(h, b)) for (x in maxOf(0, l) until minOf(w, r)) if (hit(px(x, y))) n++
+        return n
     }
 
     /** Nombre, PC y PS de la ficha, o qué falta. `bottom`: donde empieza la valoración si está abierta; si no, el final de la pantalla. */

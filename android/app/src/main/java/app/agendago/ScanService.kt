@@ -14,11 +14,14 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -29,10 +32,8 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.OvershootInterpolator
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -41,6 +42,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /** La franja de arriba de la pantalla con lo blanco puro en negro sobre blanco: las cifras del PC, limpias del dibujo que tienen detrás. */
 fun whiteText(bmp: Bitmap, w: Int, h: Int): Bitmap {
@@ -56,6 +58,13 @@ fun lines(text: Text): List<Line> =
     text.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { Line(l.text, it.left, it.top, it.right, it.bottom) } }
 
 /**
+ * Las palabras sueltas, con su caja. El almacén se lee palabra a palabra: sus tres columnas van a la misma altura,
+ * y el reconocedor puede juntar en una sola línea el PC o el nombre de tres Pokémon distintos.
+ */
+fun words(text: Text): List<Line> =
+    text.textBlocks.flatMap { it.lines }.flatMap { it.elements }.mapNotNull { e -> e.boundingBox?.let { Line(e.text, it.left, it.top, it.right, it.bottom) } }
+
+/**
  * Lo leído en la sesión de escaneo, hasta que la web lo recoge. Vive en memoria: mientras se escanea, el servicio mantiene viva la app.
  * shortcut: si la app se cierra a la fuerza en mitad de un escaneo, lo leído se pierde; guardarlo en disco si llega a pasar.
  */
@@ -67,22 +76,53 @@ object Scans {
     private var error: String? = null
     private val reasons = HashMap<String, Int>() // por qué no se leyó cada pantalla: motivos, nunca el texto que había
     private var last = ""
-    private val known = HashMap<String, MutableList<Pair<String, String>>>() // los ya guardados: PS → (PC, nombre)
 
-    /** Lo que marca el círculo sobre el juego: 0, no hay ficha delante · 1, Pokémon sin guardar · 2, ya guardado. */
+    /** Un Pokémon ya guardado. `shiny`: si es variocolor, cuando se sabe. */
+    private class Known(val cp: String, val hp: String, val name: String, val shiny: Boolean?)
+    private val known = ArrayList<Known>()
+
+    /** Lo que se va viendo de una ficha mientras está delante: los destellos van y vienen, así que se cuenta en cuántas miradas los hubo. */
+    private class Extra {
+        var looks = 0
+        var lit = 0
+        var sharp = Int.MAX_VALUE
+        var fav = false
+        var date = ""
+        var listed: Boolean? = null
+    }
+    private val extras = HashMap<Scan, Extra>()
+
+    /** Lo que marca el marco sobre el juego: 0, no hay ficha delante · 1, Pokémon sin guardar · 2, ya guardado. */
     @Volatile var state = 0
 
-    /** Si el círculo llegó a ponerse en pantalla en este escaneo, para el diagnóstico. */
+    /** Cuántas marcas hay puestas sobre el almacén. */
+    @Volatile var marks = 0
+
+    /** Si el marco llegó a ponerse en pantalla en este escaneo, para el diagnóstico. */
     @Volatile var badge = false
 
-    /** Los Pokémon que la app ya tiene, que la web manda al empezar: uno por línea, «PC|PS|nombre». */
+    /** Los Pokémon que la app ya tiene, que la web manda al empezar: uno por línea, «PC|PS|nombre|variocolor» (1, 0 o nada si no se sabe). */
     @Synchronized fun setKnown(text: String) {
         known.clear()
-        text.lineSequence().map { it.split('|', limit = 3) }.filter { it.size == 3 }.forEach { learn(it[0], it[1], it[2]) }
+        text.lineSequence().map { it.split('|') }.filter { it.size >= 3 }.forEach { known.add(Known(it[0], it[1], Reader.norm(it[2]), it.getOrNull(3)?.let { v -> if (v == "1") true else if (v == "0") false else null })) }
     }
 
-    private fun learn(cp: Any, hp: Any, name: String) {
-        known.getOrPut("$hp") { ArrayList() }.add("$cp" to Reader.norm(name))
+    /**
+     * ¿Es el mismo nombre? El leído puede traer algún signo de más (el lápiz, la etiqueta) o alguna letra cambiada: en el almacén la letra es pequeña.
+     * Se compara junto con el PC, así que dos letras de margen no confunden a un Pokémon con otro.
+     */
+    private fun same(a: String, b: String): Boolean {
+        if (a.length < 3 || b.length < 3) return false
+        if (a.contains(b) || b.contains(a)) return true
+        if (minOf(a.length, b.length) < 5 || abs(a.length - b.length) > 2) return false
+        var row = IntArray(b.length + 1) { it } // distancia de edición
+        for (i in 1..a.length) {
+            val next = IntArray(b.length + 1)
+            next[0] = i
+            for (j in 1..b.length) next[j] = minOf(row[j] + 1, next[j - 1] + 1, row[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            row = next
+        }
+        return row[b.length] <= 2
     }
 
     /** ¿Están las cifras de `part` dentro de `whole`, en el mismo orden? Es lo que queda de un PC al que el Pokémon le tapa alguna cifra. */
@@ -100,13 +140,46 @@ object Scans {
     @Synchronized fun knows(s: Seen): Boolean {
         val n = Reader.norm(s.name)
         val cp = "${s.cp}"
-        return n.length >= 3 && known["${s.hp}"]?.any { (c, name) -> (within(cp, c) || within(c, cp)) && name.length >= 3 && (name.contains(n) || n.contains(name)) } == true
+        val hp = "${s.hp}"
+        return known.any { it.hp == hp && (within(cp, it.cp) || within(it.cp, cp)) && same(it.name, n) }
+    }
+
+    /**
+     * ¿Está ya guardado el Pokémon de esta casilla del almacén? Ahí solo se ven el nombre, el PC y si es variocolor.
+     * shortcut: dos Pokémon iguales en nombre, PC y color se dan por el mismo; el almacén no enseña nada más que los distinga.
+     */
+    @Synchronized fun knows(t: Tile): Boolean {
+        val n = Reader.norm(t.name)
+        val cp = "${t.cp}"
+        return known.any { it.cp == cp && same(it.name, n) && (it.shiny == null || it.shiny == t.shiny) }
+    }
+
+    /**
+     * ¿Es variocolor el Pokémon de esta ficha, según la última vez que se vio el almacén? Allí lleva un icono fijo, más fiable que los destellos.
+     * Vale si alguna casilla era la suya (mismo nombre y PC) y todas las que lo eran decían lo mismo.
+     */
+    @Synchronized fun listed(tiles: List<Tile>, s: Seen): Boolean? {
+        val n = Reader.norm(s.name)
+        val cp = "${s.cp}"
+        val mine = tiles.filter { t -> "${t.cp}".let { within(cp, it) || within(it, cp) } && same(Reader.norm(t.name), n) }.map { it.shiny }.distinct()
+        return mine.singleOrNull()
     }
 
     @Synchronized fun add(s: Scan): Boolean {
         if (!list.add(s)) return false // con la pantalla quieta se vuelve a ofrecer el mismo varias veces por segundo
-        learn(s.cp, s.hp, s.name)
+        known.add(Known("${s.cp}", "${s.hp}", Reader.norm(s.name), null))
         return true
+    }
+
+    /** Apunta lo que esta mirada dice de la ficha que hay delante. */
+    @Synchronized fun note(s: Scan, m: More, listed: Boolean?) {
+        val e = extras.getOrPut(s) { Extra() }
+        e.looks++
+        if (m.sparkles > 0) e.lit++
+        e.sharp = minOf(e.sharp, m.sharp)
+        e.fav = m.fav
+        if (m.date.length > e.date.length) e.date = m.date
+        if (listed != null) e.listed = listed
     }
 
     @Synchronized fun count() = list.size
@@ -120,7 +193,8 @@ object Scans {
         reasons.merge(if (why.startsWith("barras")) "barras" else why, 1, Int::plus)
         if (why != "ok") last = "$why · ${w}x$h · ${lines.size} textos"
         if (why == "ok" || lines.none { GAME.containsMatchIn(it.text) }) return
-        if (why == "sin valoración" && dump?.getString("why").let { it != null && it != why }) return
+        // Una ficha sin valorar o el almacén no son un fallo: no pisan el volcado de una lectura que sí falló.
+        if ((why == "sin valoración" || why == "almacén") && dump?.getString("why").let { it != null && it != why }) return
         dump = JSONObject().put("why", why).put("w", w).put("h", h)
             .put("lines", JSONArray(lines.map { JSONArray(listOf(it.text, it.l, it.t, it.r, it.b)) }))
     }
@@ -132,11 +206,16 @@ object Scans {
 
     @Synchronized fun take(): JSONObject {
         val out = JSONObject().put("frames", frames).put("dump", dump ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL)
-            .put("reasons", JSONObject(reasons as Map<*, *>)).put("last", last).put("known", known.values.sumOf { it.size }).put("badge", badge)
+            .put("reasons", JSONObject(reasons as Map<*, *>)).put("last", last).put("known", known.size).put("badge", badge)
             .put("scans", JSONArray(list.map {
+                val e = extras[it] ?: Extra()
                 JSONObject().put("name", it.name).put("cp", it.cp).put("hp", it.hp).put("a", it.a).put("d", it.d).put("s", it.s).put("lucky", it.lucky)
+                    // Variocolor: lo que dijo el almacén; si no se pasó por él, destellos en al menos dos miradas y en una de cada tres.
+                    .put("shiny", e.listed ?: (e.lit >= 2 && e.lit * 3 >= e.looks))
+                    .put("bg", e.sharp != Int.MAX_VALUE && e.sharp >= 12).put("fav", e.fav).put("date", e.date)
             }))
         list.clear()
+        extras.clear()
         frames = 0
         dump = null
         error = null
@@ -146,103 +225,125 @@ object Scans {
     }
 }
 
+/** Una marca sobre una casilla del almacén: dónde va y si ese Pokémon ya está guardado. */
+data class Mark(val x: Int, val y: Int, val saved: Boolean)
+
 /**
- * El círculo que flota sobre el juego y dice si el Pokémon abierto ya está guardado: ✓ guardado, + nuevo, un punto si no hay ficha delante.
- * Es un dibujo, sin letras, para que el propio escáner no lo lea; y se arrastra, por si tapa algo del juego.
+ * Lo que se pinta sobre el juego. Con la ficha de un Pokémon delante, un marco alrededor de toda la pantalla y una etiqueta:
+ * verde, ya guardado; rojo, sin guardar. Con el almacén delante, una marca sobre cada Pokémon: ✓ guardado, ✗ sin guardar.
+ * Ocupa la pantalla entera y deja pasar los toques al juego; Android solo lo permite si la ventana es algo translúcida.
+ * El escáner ve lo que aquí se pinta: por eso el marco va pegado al borde y la etiqueta arriba a la izquierda, donde [Reader] no mira.
  */
-private class Badge(c: Context) : View(c) {
+private class Frame(c: Context, private val w: Int, private val h: Int) : View(c) {
     private val wm = c.getSystemService(WindowManager::class.java)
     private val d = resources.displayMetrics.density
     private val lp = WindowManager.LayoutParams(
-        (56 * d).toInt(), (56 * d).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+        w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        alpha = .8f // desde Android 12, con más opacidad los toques ya no llegan al juego
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0 // también bajo la barra de estado: las marcas van a píxeles de pantalla
+    }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = 14 * d
     }
-    private val mark = Path()
-    private val pop = OvershootInterpolator()
-    private var dx = 0f
-    private var dy = 0f
+    private val glyph = Path()
+    private val box = RectF()
+    private val at = IntArray(2)
+    private var state = 0
+    private var marks = emptyList<Mark>()
 
-    var state = -1
-        set(v) {
-            if (field == v) return
-            field = v
-            contentDescription = if (v == 2) "Ya guardado" else if (v == 1) "Sin guardar" else "Agenda GO mirando la pantalla"
-            invalidate()
-            if (v == 2) { // el momento que importa, que se note: ya está guardado
-                scaleX = .6f
-                scaleY = .6f
-                animate().scaleX(1f).scaleY(1f).setInterpolator(pop).setDuration(260)
-            }
-        }
-
-    /** A la izquierda, a la altura del Pokémon: ahí la ficha del juego no tiene botones. */
-    fun show(screenHeight: Int) {
-        state = 0
-        lp.x = (8 * d).toInt()
-        lp.y = screenHeight * 22 / 100
-        wm.addView(this, lp)
+    fun set(state: Int, marks: List<Mark>) {
+        this.state = state
+        this.marks = marks
+        contentDescription = if (marks.isNotEmpty()) "${marks.count { it.saved }} guardados de ${marks.size} a la vista" else if (state == 2) "Ya guardado" else if (state == 1) "Sin guardar" else "Agenda GO mirando la pantalla"
+        invalidate()
     }
+
+    fun show() = wm.addView(this, lp)
 
     fun hide() = wm.removeViewImmediate(this)
 
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-            dx = lp.x - e.rawX
-            dy = lp.y - e.rawY
-        } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
-            lp.x = (e.rawX + dx).toInt()
-            lp.y = (e.rawY + dy).toInt()
-            wm.updateViewLayout(this, lp)
+    /** Un disco del color que toca con su signo dentro: ✓ guardado, ✗ sin guardar. */
+    private fun disc(c: Canvas, x: Float, y: Float, r: Float, saved: Boolean) {
+        paint.style = Paint.Style.FILL
+        paint.color = DARK
+        c.drawCircle(x, y, r + 1.5f * d, paint) // un borde oscuro, para que se vea sobre cualquier fondo
+        paint.color = if (saved) OK else NO
+        c.drawCircle(x, y, r, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = DARK
+        paint.strokeWidth = r / 4
+        val u = r / 11
+        glyph.rewind()
+        if (saved) {
+            glyph.moveTo(x - 5 * u, y + .5f * u)
+            glyph.lineTo(x - 1.5f * u, y + 4 * u)
+            glyph.lineTo(x + 5 * u, y - 3.5f * u)
+        } else {
+            glyph.moveTo(x - 4 * u, y - 4 * u)
+            glyph.lineTo(x + 4 * u, y + 4 * u)
+            glyph.moveTo(x + 4 * u, y - 4 * u)
+            glyph.lineTo(x - 4 * u, y + 4 * u)
         }
-        return true
+        c.drawPath(glyph, paint)
     }
 
     override fun onDraw(c: Canvas) {
-        val r = width / 2f
+        getLocationOnScreen(at)
+        c.translate(-at[0].toFloat(), -at[1].toFloat()) // se pinta en píxeles de pantalla, esté donde esté la ventana
+        if (marks.isNotEmpty()) return marks.forEach { disc(c, it.x.toFloat(), it.y.toFloat(), 11 * d, it.saved) }
+        val top = (rootWindowInsets?.displayCutout?.safeInsetTop ?: 0) + 6 * d // bajo la cámara, si el móvil la tiene arriba
+        if (state == 0) { // sin ficha delante: un punto, para que se sepa que el escáner sigue mirando
+            paint.style = Paint.Style.FILL
+            paint.color = DARK
+            c.drawCircle(24 * d, top + 14 * d, 9 * d, paint)
+            paint.color = LIGHT
+            c.drawCircle(24 * d, top + 14 * d, 3 * d, paint)
+            return
+        }
         val saved = state == 2
-        paint.style = Paint.Style.FILL
-        paint.color = if (saved) LIGHT else DARK
-        paint.setShadowLayer(3 * d, 0f, 1.5f * d, 0x66000000)
-        c.drawCircle(r, r, r - 5 * d, paint)
-        paint.clearShadowLayer()
+        // El marco: una raya de color pegada al borde y un halo más ancho; la mitad de cada trazo cae fuera de la pantalla.
+        // Va en proporción al ancho y no pasa del 2,4 %: el lector mide el fondo de la ficha a partir del 3 %.
         paint.style = Paint.Style.STROKE
-        paint.color = if (saved) DARK else LIGHT
-        if (!saved) { // un borde claro, para que se vea también sobre fondos oscuros
-            paint.strokeWidth = 1.5f * d
-            c.drawCircle(r, r, r - 5 * d, paint)
-        }
-        paint.strokeWidth = 3 * d
-        mark.rewind()
-        when (state) {
-            2 -> {
-                mark.moveTo(r - 9 * d, r + d)
-                mark.lineTo(r - 3 * d, r + 7 * d)
-                mark.lineTo(r + 9 * d, r - 6 * d)
-            }
-            1 -> {
-                mark.moveTo(r - 8 * d, r)
-                mark.lineTo(r + 8 * d, r)
-                mark.moveTo(r, r - 8 * d)
-                mark.lineTo(r, r + 8 * d)
-            }
-            else -> mark.addCircle(r, r, d, Path.Direction.CW)
-        }
-        c.drawPath(mark, paint)
+        paint.color = if (saved) OK else NO
+        paint.alpha = 90
+        paint.strokeWidth = w * 48 / 1000f
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        paint.alpha = 255
+        paint.strokeWidth = w * 24 / 1000f
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        // La etiqueta: el signo y la palabra.
+        val label = if (saved) "Guardado" else "Sin guardar"
+        // Estrecha, para no llegar a las cifras del PC, que el juego pone centradas a esa misma altura.
+        box.set(10 * d, top, 10 * d + 42 * d + paint.measureText(label), top + 30 * d)
+        paint.style = Paint.Style.FILL
+        c.drawRoundRect(box, 15 * d, 15 * d, paint)
+        disc(c, box.left + 15 * d, box.centerY(), 10 * d, saved)
+        paint.style = Paint.Style.FILL
+        paint.color = DARK
+        c.drawText(label, box.left + 30 * d, box.centerY() - (paint.descent() + paint.ascent()) / 2, paint)
     }
 
     private companion object {
         const val LIGHT = 0xFFF5F3EF.toInt()
         const val DARK = 0xFF0E0E10.toInt()
+        const val OK = 0xFF3DDC84.toInt()
+        const val NO = 0xFFFF5A5F.toInt()
     }
 }
 
 /**
- * Mira la pantalla mientras estás en el juego. Con la ficha de un Pokémon delante, el círculo dice si ya está guardado;
+ * Mira la pantalla mientras estás en el juego. Con la ficha de un Pokémon delante, el marco dice si ya está guardado;
  * con la valoración abierta, la ficha que ve dos veces seguidas igual se guarda y el móvil vibra.
+ * Con el almacén delante, pone una marca sobre cada Pokémon.
  * Las imágenes se leen en el propio móvil y se descartan al momento; no se guardan ni salen de él.
  */
 class ScanService : Service() {
@@ -253,9 +354,15 @@ class ScanService : Service() {
     private val handler = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
     private val ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private var badge: Badge? = null
+    private var frame: Frame? = null
     private var seen: Scan? = null
     private var last: Seen? = null
+    private var tiles = emptyList<Tile>() // el almacén que hay delante, si lo hay
+    private var still = false // ¿está quieto? Mientras se desliza no se marca: las marcas irían a donde ya no está cada Pokémon
+    private var listed = emptyList<Tile>() // el último almacén visto: dice si es variocolor el Pokémon que se abra desde él
+    private var shown = emptyList<Mark>()
+    private var width = 0
+    private var height = 0
 
     private val tick = object : Runnable {
         override fun run() {
@@ -291,14 +398,17 @@ class ScanService : Service() {
         val dm = DisplayMetrics()
         getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm)
         Scans.state = 0
-        // Sin el permiso de mostrarse encima se escanea igual: avisa la vibración, pero no hay círculo.
-        if (Settings.canDrawOverlays(this)) badge = try {
-            Badge(this).also { it.show(dm.heightPixels) }
+        Scans.marks = 0
+        width = dm.widthPixels
+        height = dm.heightPixels
+        // Sin el permiso de mostrarse encima se escanea igual: avisa la vibración, pero no hay marco ni marcas.
+        if (Settings.canDrawOverlays(this)) frame = try {
+            Frame(this, width, height).also { it.show() }
         } catch (e: RuntimeException) {
             Scans.fail(e.toString()) // hay móviles que no dejan pintar encima aunque el permiso conste
             null
         }
-        Scans.badge = badge != null
+        Scans.badge = frame != null
         val reader = ImageReader.newInstance(dm.widthPixels, dm.heightPixels, PixelFormat.RGBA_8888, 2)
         images = reader
         display = p.createVirtualDisplay("agenda-go", dm.widthPixels, dm.heightPixels, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler)
@@ -310,6 +420,7 @@ class ScanService : Service() {
         val img = images?.acquireLatestImage()
         if (img == null) {
             seen?.let(::save) // sin imagen nueva la pantalla no ha cambiado: lo último leído sigue delante, quieto
+            still = true
             mark()
             return
         }
@@ -322,15 +433,33 @@ class ScanService : Service() {
             img.close()
         }
         try {
-            val found = lines(Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS)) // con tope: si se atasca, se pasa a la siguiente imagen
+            val text = Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS) // con tope: si se atasca, se pasa a la siguiente imagen
+            val found = lines(text)
+            val grid = Reader.grid(w, h, words(text)) { x, y -> bmp.getPixel(x, y) }
+            if (grid.isNotEmpty()) { // el almacén: aquí no hay ficha que leer, solo casillas que marcar
+                Scans.frame("almacén", found, w, h)
+                still = grid.size == tiles.size && grid.indices.all { grid[it].cp == tiles[it].cp && abs(grid[it].y - tiles[it].y) < h / 100 }
+                tiles = grid
+                listed = grid
+                seen = null
+                last = null
+                mark()
+                return
+            }
+            tiles = emptyList()
             val band = whiteText(bmp, w, h)
             val top = try {
                 lines(Tasks.await(ocr.process(InputImage.fromBitmap(band, 0)), 20, TimeUnit.SECONDS))
             } finally {
                 band.recycle()
             }
-            val read = Reader.read(w, h, found, top) { x, y -> bmp.getPixel(x, y) }
+            // La parte alta, donde se cuentan los destellos píxel a píxel, se lee de una vez: preguntar a la imagen por cada uno es lento.
+            val rows = h * 32 / 100
+            val head = IntArray(w * rows)
+            bmp.getPixels(head, 0, w, 0, 0, w, rows)
+            val read = Reader.read(w, h, found, top) { x, y -> if (y < rows) head[y * w + x] else bmp.getPixel(x, y) }
             Scans.frame(read.why, found + top, w, h)
+            if (read.scan != null && read.more != null) Scans.note(read.scan, read.more, Scans.listed(listed, read.seen!!))
             // Dos lecturas seguidas iguales: la ficha ya está quieta (al pasar de un Pokémon a otro las barras se animan).
             if (read.scan != null && read.scan == seen) save(read.scan)
             seen = read.scan
@@ -347,12 +476,17 @@ class ScanService : Service() {
         getSystemService(NotificationManager::class.java).notify(1, note())
     }
 
-    /** Pone en el círculo lo que toca según la última ficha vista. */
+    /** Pinta lo que toca según lo último visto: el marco de la ficha o las marcas del almacén. */
     private fun mark() {
         val state = last?.let { if (Scans.knows(it)) 2 else 1 } ?: 0
-        if (state == Scans.state) return
+        val marks = if (still) tiles.map { Mark(it.x, it.y, Scans.knows(it)) } else emptyList()
+        // Las marcas que ya están puestas se dejan donde están si la lectura solo baila unos píxeles: repintarlas daría otra imagen que leer, sin fin.
+        val same = marks.size == shown.size && marks.indices.all { marks[it].saved == shown[it].saved && abs(marks[it].x - shown[it].x) < width / 50 && abs(marks[it].y - shown[it].y) < height / 100 }
+        if (state == Scans.state && same) return
         Scans.state = state
-        main.post { badge?.state = state }
+        Scans.marks = marks.size
+        shown = marks
+        main.post { frame?.set(state, marks) }
     }
 
     private fun note(): Notification = Notification.Builder(this, CHANNEL)
@@ -366,8 +500,8 @@ class ScanService : Service() {
     override fun onDestroy() {
         val p = projection
         projection = null
-        badge?.hide()
-        badge = null
+        frame?.hide()
+        frame = null
         handler.removeCallbacks(tick)
         // Se recoge en el hilo del escáner, cuando acabe con la imagen que tenga entre manos: cerrarle el lector a medias tumbaría la app.
         handler.post {

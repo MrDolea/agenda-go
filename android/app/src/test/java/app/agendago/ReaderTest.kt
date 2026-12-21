@@ -126,6 +126,95 @@ class ReaderTest {
         assertFalse(Scans.knows(Seen("Treecko", 839, 94)))
     }
 
+    /** Una estrella de cuatro puntas girada, como los destellos del variocolor. */
+    private fun sparkle(cx: Int, cy: Int, degrees: Double) {
+        for (arm in 0 until 2) for (t in -22..22) {
+            val a = Math.toRadians(degrees + arm * 90)
+            val x = (cx + t * Math.cos(a)).toInt()
+            val y = (cy + t * Math.sin(a)).toInt()
+            rect(x - 1, y - 1, x + 2, y + 2, 0xFFFFFF)
+        }
+    }
+
+    /** Lo que la ficha enseña sin palabras: estrella de favorito, destellos de variocolor, fondo que es un dibujo y la fecha de captura. */
+    @Test fun leeLosDetallesDeLaFicha() {
+        draw(15, 7, 0)
+        rect(0, 0, w, 750, 0x204060) // el fondo, liso
+        assertEquals(More(false, 0, 0, ""), read(page + labels).more)
+        assertNull(read(page).more) // sin valoración no se guarda nada, así que tampoco se mira
+        rect(950, 150, 1000, 215, 0xF0B400) // la estrella, rellena
+        sparkle(300, 400, 30.0)
+        sparkle(760, 520, 75.0)
+        rect(400, 300, 440, 340, 0xFFFFFF) // una mancha blanca no es un destello
+        rect(100, 600, 900, 603, 0xFFFFFF) // ni una raya
+        for (x in 560 until 1040 step 12) rect(x, 40, x + 6, 96, 0xD04040) // arriba a la derecha, un dibujo de rayas nítidas
+        val date = listOf(Line("2025", 946, 851, 1031, 886), Line("06/28", 954, 897, 1031, 926))
+        val more = read(page + labels + date).more!!
+        assertEquals(Triple(true, 2, "2025 06/28"), Triple(more.fav, more.sparkles, more.date))
+        assertTrue("${more.sharp}", more.sharp > 200)
+        assertEquals("06/28", read(page + labels + date.drop(1)).more!!.date) // si el año no se lee, lo que haya
+    }
+
+    /**
+     * El almacén, con las medidas de una captura real (756×1674) y otros Pokémon: tres por fila, el PC arriba y el nombre abajo.
+     * El variocolor lleva sus destellos verde azulado bajo el PC, a la izquierda; el favorito, su estrella dorada, a la derecha.
+     */
+    @Test fun leeElAlmacen() {
+        val gw = 756
+        val gh = 1674
+        val g = IntArray(gw * gh) { 0xF0F0F0 }
+        fun paint(l: Int, t: Int, r: Int, b: Int, color: Int) {
+            for (y in t until b) for (x in l until r) g[y * gw + x] = color
+        }
+        val names = listOf("Bulbasaur", "• Charmander", "Squirtle", "Pidgey", "Rattata", "OEevee", "Snorlax", "Machop", "• Geodude")
+        val rows = listOf(366 to 544, 639 to 816, 912 to 1089)
+        val cols = listOf(72 to 195, 312 to 435, 550 to 674)
+        val lines = listOf(Line("POKÉMON", 307, 98, 449, 126), Line("790/825", 327, 146, 430, 166), Line("Search", 352, 256, 442, 280), Line("9/12", 580, 146, 638, 165)) +
+            names.indices.flatMap { i ->
+                val (top, name) = rows[i / 3]
+                val (l, r) = cols[i % 3]
+                listOf(Line("Q${2150 - i * 50}", l, top, r, top + 31), Line(names[i], l + 20, name, r - 10, name + 24))
+            }
+        for ((x, y) in listOf(80 to 402, 100 to 410, 84 to 424, 318 to 675, 338 to 683, 322 to 697)) paint(x, y, x + 8, y + 8, 0x206070) // destellos del 1.º y del 5.º
+        paint(190, 396, 206, 411, 0xF0B400) // estrella del 1.º
+        paint(668, 942, 684, 957, 0xF0B400) // y del 9.º
+        paint(540, 400, 600, 440, 0x206070) // el 3.º es un Pokémon de ese verde azulado: no es el icono
+        val tiles = Reader.grid(gw, gh, lines) { x, y -> g[y * gw + x] }
+        assertEquals(names.map { it.trim() }, tiles.map { it.name })
+        assertEquals(List(9) { 2150 - it * 50 }, tiles.map { it.cp })
+        assertEquals(listOf(0, 4), tiles.indices.filter { tiles[it].shiny })
+        assertEquals(listOf(0, 8), tiles.indices.filter { tiles[it].fav })
+        assertEquals(Tile("Bulbasaur", 2150, true, true, 133, 594), tiles[0]) // la marca, sobre su barra de vida
+        assertEquals(373 to 866, tiles[4].x to tiles[4].y)
+        // Con pocas casillas no es el almacén: la ficha también tiene cifras con texto debajo, los caramelos.
+        assertTrue(Reader.grid(gw, gh, lines.take(4 + 10)) { x, y -> g[y * gw + x] }.isEmpty())
+        val sheet = listOf(Line("Q4000", 259, 94, 449, 142), Line("Zamazenta", 256, 676, 498, 713), Line("159 / 159 HP", 318, 765, 438, 782), Line("34", 380, 1167, 418, 1192), Line("ZAMAZENTA", 331, 1212, 467, 1227), Line("75", 612, 1167, 648, 1192), Line("ZAMAZENTA", 562, 1212, 698, 1227))
+        assertTrue(Reader.grid(gw, gh, sheet) { x, y -> g[y * gw + x] }.isEmpty())
+    }
+
+    @Test fun sabeCualesDelAlmacenEstanGuardados() {
+        fun tile(name: String, cp: Int, shiny: Boolean = false) = Tile(name, cp, shiny, false, 0, 0)
+        Scans.setKnown("2150|130|Bulbasaur|1\n1800|110|Rhyperior|0\n900|80|Eevee\n700|60|Raichu (Alolan)|0")
+        assertTrue(Scans.knows(tile("Bulbasaur", 2150, true)))
+        assertFalse(Scans.knows(tile("Bulbasaur", 2150))) // el guardado es el variocolor: este es otro
+        assertFalse(Scans.knows(tile("Bulbasaur", 2151, true)))
+        assertTrue(Scans.knows(tile("Rhypenor", 1800))) // la letra del almacén es pequeña y alguna se lee mal
+        assertFalse(Scans.knows(tile("Rhydon", 1800)))
+        assertTrue(Scans.knows(tile("OEevee", 900, true))) // la etiqueta del juego, leída como una letra; y de este no se sabe el color
+        assertTrue(Scans.knows(tile("Raichu", 700)))
+        assertTrue(Scans.knows(Seen("Bulbasaur", 2150, 130))) // la ficha sigue reconociéndolos
+        Scans.add(Scan("Mudkip", 500, 80, 1, 2, 3, false))
+        assertTrue(Scans.knows(tile("Mudkip", 500)) && Scans.knows(tile("Mudkip", 500, true))) // recién valorado
+        // Al abrir un Pokémon desde el almacén, su casilla dice si es variocolor.
+        val seen = listOf(tile("Bulbasaur", 2150, true), tile("Zacian", 5165, true), tile("Pidgey", 300), tile("Pidgey", 300, true), tile("Eevee", 900))
+        assertEquals(true, Scans.listed(seen, Seen("Bulbasaur", 2150, 130)))
+        assertEquals(false, Scans.listed(seen, Seen("Eevee", 900, 80)))
+        assertEquals(true, Scans.listed(seen, Seen("Zacian", 165, 168))) // con el PC a medio tapar
+        assertNull(Scans.listed(seen, Seen("Pidgey", 300, 50))) // dos iguales, uno de cada color: no se sabe cuál es
+        assertNull(Scans.listed(seen, Seen("Snorlax", 3000, 200))) // no estaba a la vista
+        Scans.setKnown("")
+    }
+
     @Test fun sinBarrasNoSeInventaNada() {
         val r = read(page + labels) // pantalla en blanco bajo las etiquetas
         assertNull(r.scan)
