@@ -180,21 +180,32 @@ const credits = '<p class="foot">Eventos y jefes: LeekDuck (ScrapedDuck). Meta P
 // ---------- Escáner (solo dentro de la app Android, que expone window.Android) ----------
 const fileBtn = (text, cls = '') => `<label class="btn${cls}">${ico('upload')}${text}<input type="file" accept=".csv,text/csv,text/plain"></label>`;
 const scanBtn = (text) => `<button class="btn p" type="button" data-scan>${ico('scan')}${text}</button>`;
+const APK = 'https://github.com/MrDolea/agenda-go/releases/latest/download/agenda-go.apk';
 let scanLast = null; // lo último que devolvió el escáner, para explicar por qué no ha leído nada
 function scanPage(what) {
   if (!window.Android) return null;
-  const go = (text) => `<button class="btn p wide" type="button" data-scan-go>${text}</button>`;
+  const go = (text, cls = ' p') => `<button class="btn${cls} wide" type="button" data-scan-go>${text}</button>`;
   if (what === 'fallo' && scanLast)
     return `<header class="dh"><h1>No he leído ninguno</h1></header>
       <p class="what">${scanLast.unknown.length ? `He visto ${scanLast.unknown.length}, pero sus datos no cuadraban. Si llevan mote, quítaselo o no los reconoceré.` : 'La valoración tiene que estar abierta, con las tres barras a la vista.'}</p>
       ${go('Volver a intentarlo')}<button class="btn wide" type="button" data-diag>Enviar diagnóstico</button>`;
+  // El círculo depende de la app instalada y de un permiso de Android: la página dice en cuál de los tres casos estás.
+  const app = window.Android.info ? JSON.parse(window.Android.info()) : null; // sin info(): una versión anterior al círculo
+  const start = !app
+    ? `<p class="what">La app instalada es antigua. Con la nueva, el círculo se activa desde aquí.</p>
+      <a class="btn p wide" href="${APK}">${ico('install')}Descargar la versión nueva</a>${go('Escanear sin círculo', '')}
+      <p class="note">Antes de instalarla, desinstala la que tienes.</p>`
+    : !app.overlay
+      ? `<button class="btn p wide" type="button" data-overlay>Activar el círculo</button>${go('Escanear sin círculo', '')}
+      <p class="note">En la lista, entra en Agenda GO y actívalo. Si sale en gris, <button class="lnk" type="button" data-overlay="app">abre la ficha de la app</button>, toca los tres puntos de arriba y elige «Permitir ajustes restringidos».</p>`
+      : `<p class="on"><i class="mk ok">${ico('keep')}</i>Círculo activado</p>${go('Empezar')}`;
   return `<header class="dh"><h1>Escanear</h1></header>
     <p class="what">Un círculo sobre el juego te dice si cada Pokémon ya está guardado.</p>
-    <ol class="steps"><li><b>Da los dos permisos</b><span>Mostrar sobre otras apps y capturar la pantalla.</span></li>
+    <ol class="steps"><li><b>Acepta la captura</b><span>Android lo pide cada vez.</span></li>
     <li><b>Ordena tu almacén por recientes</b><span>Al llegar al primero ya guardado, estás al día.</span></li>
     <li><b>Abre un Pokémon</b><span class="mks"><i class="mk">${ico('plus')}</i>nuevo<i class="mk ok">${ico('keep')}</i>ya guardado</span></li>
     <li><b>Valora los nuevos</b><span>Vibra y el círculo pasa a guardado.</span></li>
-    <li><b>Vuelve a Agenda GO</b><span>Tu colección se actualiza sola.</span></li></ol>${go('Empezar')}`;
+    <li><b>Vuelve a Agenda GO</b><span>Tu colección se actualiza sola.</span></li></ol>${start}`;
 }
 function onScans() {
   const r = JSON.parse(window.Android.takeScans());
@@ -542,7 +553,8 @@ function onClick(ev) {
     window.Android.setKnown?.(S.meta.demo ? '' : C.knownLines(S.mons)); // las versiones anteriores de la app no tienen círculo
     window.Android.startScan();
   }
-  else if (hit('[data-diag]')) window.Android.share(JSON.stringify(scanLast));
+  else if ((el = hit('[data-overlay]'))) window.Android.askOverlay(el.dataset.overlay === 'app');
+  else if (hit('[data-diag]')) window.Android.share(JSON.stringify({ ...scanLast, app: window.Android.info && JSON.parse(window.Android.info()) }));
   else if (hit('[data-install]')) {
     if (installEvt) { installEvt.prompt(); installEvt = null; }
     else toast(/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'En Safari: toca Compartir y luego «Añadir a pantalla de inicio».' : 'Abre el menú del navegador y elige «Instalar aplicación» o «Añadir a pantalla de inicio».');
@@ -598,6 +610,7 @@ async function boot() {
   };
   document.addEventListener('visibilitychange', () => again(true));
   addEventListener('scans', onScans); // la app Android avisa al volver del juego
+  addEventListener('app', () => { if (location.hash === '#x') route(); }); // y cada vez que vuelves a ella: el permiso del círculo puede haber cambiado
   addEventListener('appinstalled', () => { installEvt = null; if (tab === 'hoy' && detail.hidden) render(); });
   navigator.serviceWorker?.register('sw.js').catch(() => {}); // sin él la app funciona igual, solo que no abre sin conexión
   setInterval(() => { again(); if (detail.hidden && scrollY < 40 && tab === 'hoy' && S.events.length && !$$('.rail', view).some((r) => r.scrollLeft > 0)) render(); }, 60000);
