@@ -190,6 +190,9 @@ class OcrTest {
         sh("pm grant app.agendago android.permission.POST_NOTIFICATIONS")
         sh("appops set app.agendago SYSTEM_ALERT_WINDOW allow") // y pintar sobre la pantalla
         sh("settings put secure immersive_mode_confirmations confirmed") // sin el aviso de pantalla completa, que taparía la ficha
+        // Ni el de «no responde»: en el emulador el lanzador se atasca a ratos, y su aviso tapa la ficha y esconde el marco.
+        sh("settings put global hide_error_dialogs 1")
+        sh("logcat -b system -c") // para ver al final si algo ha dejado de responder durante esta prueba
         Scans.take()
         Scans.setKnown("")
         Scans.state = 0
@@ -217,8 +220,11 @@ class OcrTest {
                     app = a.Bridge().info()
                     a.Bridge().startScan()
                 }
+                val t0 = SystemClock.elapsedRealtime()
                 wait(90_000) { Scans.state == 1 }
                 val before = Scans.state
+                val took = SystemClock.elapsedRealtime() - t0
+                val cpu = String(sh("dumpsys cpuinfo")).lineSequence().take(8).joinToString(" ¦ ") { it.trim().take(110) }
                 appraisal = true
                 inst.runOnMainSync { sheet.invalidate() }
                 wait(60_000) { Scans.count() > 0 && Scans.state == 2 }
@@ -247,7 +253,10 @@ class OcrTest {
                     for (y in t.y - 40..t.y + 40) for (x in t.x - 40..t.x + 40) grid.getPixel(x, y).let { if (green(it)) ok++ else if (red(it)) no++ }
                     "${t.name} ${if (ok > 600) "verde" else if (no > 600) "roja" else "nada"}"
                 }
-                val info = "marco $before→$after, $edge px verdes en el borde, ${Scans.marks} marcas: $marks, app $app · $out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }}"
+                // ¿Ha dejado de responder alguna app mientras se escaneaba? El sistema lo apunta, con quién acaparaba el procesador.
+                val anr = String(sh("logcat -d -b system -s ActivityManager:E")).lineSequence().dropWhile { "ANR in" !in it }.take(30)
+                    .joinToString(" ¦ ") { it.substringAfter("ActivityManager: ").take(150) }
+                val info = "marco $before→$after (a los $took ms), $edge px verdes en el borde, ${Scans.marks} marcas: $marks, app $app · $out · en pantalla ${shot.width}x${shot.height}: ${onScreen.why} ${texts.map { it.text }} · procesador: $cpu · sin responder: $anr"
                 Log.i("agendago-prueba", info)
                 assertEquals(info, 1 to 2, before to after)
                 assertTrue(info, edge > shot.height * 5)
@@ -260,6 +269,7 @@ class OcrTest {
                 assertEquals(info, treecko, Scan(s.getString("name"), s.getInt("cp"), s.getInt("hp"), s.getInt("a"), s.getInt("d"), s.getInt("s"), s.getBoolean("lucky")))
                 // Del color no se sabe (no se pasó antes por el almacén) y no hay destellos; ni favorito ni fondo especial.
                 assertEquals(info, "2025 06/29 true false false false", "${s.getString("date")} ${s.isNull("shiny")} ${s.getBoolean("glint")} ${s.getBoolean("fav")} ${s.getBoolean("bg")}")
+                assertEquals(info, "", anr) // escanear no puede dejar sin aire al resto del móvil
             }
         } finally {
             inst.targetContext.stopService(Intent(inst.targetContext, ScanService::class.java))
