@@ -5,7 +5,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = $('#view');
 const detail = $('#detail');
-const ui = { filter: store.get('ago.filter', 'all'), seg: 'power', type: '', q: '', sort: 'cp', ctype: '', flags: [], lim: 0, limAll: 30 }; // lim 0: la limpieza va en una fila; al pedir más pasa a cuadrícula
+const ui = { filter: 'all', seg: 'power', type: '', q: '', sort: 'cp', ctype: '', flags: [], lim: 0, limAll: 30 }; // lim 0: la limpieza va en una fila; al pedir más pasa a cuadrícula
 
 const PATHS = {
   hoy: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>',
@@ -49,11 +49,16 @@ const sec = (h, body, side = '') => `<section class="sec"><div class="sl"><h2>${
 const rail = (items) => `<div class="rail">${items.join('')}</div>`;
 const tips = (list) => `<ul class="tips">${list.map(([i, t]) => `<li>${ico(i)}<span>${t}</span></li>`).join('')}</ul>`;
 const moves = (r) => `${esc(C.move(r.f).n)} · ${esc(C.move(r.c).n)}`;
-// Lo fuerte que es tu equipo contra un jefe, dicho con dos palabras y un medidor de cuatro barras en vez de un porcentaje.
+// Lo fuerte que es tu equipo contra un jefe, como en una clasificación: una nota en una ficha de color (S, A, B, C) y dos palabras.
 // La nota es la media de los seis frente al mejor atacante posible: con 80 se va sobrado y por debajo de 50 se sufre.
-const RANK = [[80, 4, 'top'], [65, 3, 'fuerte'], [50, 2, 'justo'], [0, 1, 'flojo']];
+// Palabras cortas: «Equipo normal» tiene que caber entero debajo del nombre en una carátula.
+const RANK = [[80, 'S', 'élite'], [65, 'A', 'bueno'], [50, 'B', 'normal'], [0, 'C', 'débil']];
 const rank = (score) => RANK.find(([min]) => score >= min);
-const teamRank = (score) => `<i class="lv l${rank(score)[1]}"></i>Equipo ${rank(score)[2]}`;
+// `short`: donde no cabe «Equipo» (junto al tipo, en Gestión) va solo la palabra.
+const teamRank = (score, short) => {
+  const [, g, w] = rank(score);
+  return `<i class="gr ${g.toLowerCase()}">${g}</i>${short ? w[0].toUpperCase() + w.slice(1) : `Equipo ${w}`}`;
+};
 
 // ---------- Carátulas ----------
 function tile(sp, o) {
@@ -281,7 +286,8 @@ function allGrid() {
 
 function coleccion() {
   if (!S.mons.length)
-    return `<div class="onb"><div class="fan" aria-hidden="true">${['kyogre', 'rayquaza', 'mewtwo'].map((id) => C.species(id)).filter(Boolean).map((sp) => `<span class="tile" style="--tc:${TYPE_COLOR[sp.t[0]]}">${sprite(sp, '', 'sp', false, true)}</span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
+    // Tres carátulas de muestra, con lo mismo que llevará cada una de las tuyas: IV, nombre y PC (a nivel 40).
+    return `<div class="onb"><div class="fan" aria-hidden="true">${[['kyogre', 15, 14, 15], ['rayquaza', 15, 15, 15], ['mewtwo', 15, 15, 13]].map(([id, a, d, s]) => ({ sp: C.species(id), a, d, s })).filter((m) => m.sp).map((m) => `<span class="tile" style="--tc:${TYPE_COLOR[m.sp.t[0]]}">${sprite(m.sp, '', 'sp', false, true)}<span class="r">${ivPct(m)} %</span><span class="m"><b>${esc(m.sp.n)}</b><span>PC ${fmtN(C.calcCP(m.sp, m.a, m.d, m.s, 40))}</span></span></span>`).join('')}</div><h1>Tu colección</h1><p>Importa tus Pokémon y la app te dirá qué transferir, qué subir y qué equipo llevar a cada incursión. Se guardan solo en este dispositivo.</p>
       ${window.Android ? scanBtn('Escanear mis Pokémon') : ''}${fileBtn('Importar de Poke Genie', window.Android ? '' : ' p')}
       <button class="btn" type="button" data-demo>Probar con un ejemplo</button>${how}</div>${credits}`;
   const age = Date.now() - S.meta.date;
@@ -314,7 +320,7 @@ function gestion() {
     ${ui.lim ? `<div class="grid">${segTiles.join('')}</div>` : rail(segTiles)}
     ${seg.length ? '' : '<p class="note">Nada que hacer aquí por ahora.</p>'}${seg.length > shown ? `<button class="btn wide" type="button" data-more="lim">${ui.lim ? `Ver más · quedan ${seg.length - shown}` : `Ver los ${seg.length}`}</button>` : ''}`;
   h += sec('Tus mejores por tipo', `<div class="tp" role="group" aria-label="Tipo de ataque">${C.TYPES.map((t) => `<button type="button" data-type="${t}" aria-pressed="${t === ui.type}" aria-label="${TYPE_ES[t]}">${tyIcon(t, 36)}</button>`).join('')}</div>
-    ${ti.team.length ? rail(ti.team.map((r) => teamTile(r, ti.ref))) : `<p class="note">No tienes atacantes de tipo ${TYPE_ES[ui.type]}.</p>`}`, `<span class="tr"><span>${TYPE_ES[ui.type]}</span>${ti.team.length ? teamRank(ti.score) : ''}</span>`);
+    ${ti.team.length ? rail(ti.team.map((r) => teamTile(r, ti.ref))) : `<p class="note">No tienes atacantes de tipo ${TYPE_ES[ui.type]}.</p>`}`, `<span class="tr"><span>${TYPE_ES[ui.type]}</span>${ti.team.length ? teamRank(ti.score, true) : ''}</span>`);
   for (const lg of C.LEAGUES) {
     const best = a.pvpBest[lg.cap].slice(0, 10);
     if (best.length) h += sec(lg.n, rail(best.map((x) => monTile(x.m, { sp: x.u.sp, chip: `nº ${x.u.rank}`, sub: `IV al ${x.fit.pct.toFixed(0)} %` }))), `<span>${best.length}</span>`);
@@ -514,7 +520,7 @@ function fillScores() {
     if (!sp) return;
     const info = bossInfo(sp, +flags.replace(/\D/g, '') || undefined);
     if (info.score == null) return;
-    // En el botón de la cabecera va con palabras; en fichas y filas, con el medidor.
+    // En el botón de la cabecera va con palabras; en fichas y filas, con la nota.
     if (el.classList.contains('btn')) el.textContent = `Tu equipo: ${rank(info.score)[2]}`;
     else {
       const slot = $('.tr', el) || $('.m > span', el);
@@ -652,7 +658,7 @@ function onClick(ev) {
   };
   if (hit('[data-back]') || t.id === 'scrim') goBack();
   else if ((el = hit('[data-refresh]'))) { el.classList.add('spin'); refresh(repaint); }
-  else if ((el = hit('[data-f]'))) { ui.filter = el.dataset.f; store.set('ago.filter', ui.filter); redraw(); }
+  else if ((el = hit('[data-f]'))) { ui.filter = el.dataset.f; redraw(); } // no se guarda: Eventos abre siempre en «Todos»
   else if ((el = hit('[data-seg]'))) { ui.seg = el.dataset.seg; ui.lim = 0; redraw(); }
   else if ((el = hit('[data-type]'))) { ui.type = el.dataset.type; redraw(); }
   else if ((el = hit('[data-ctype]'))) { ui.ctype = ui.ctype === el.dataset.ctype ? '' : el.dataset.ctype; ui.limAll = 30; redraw(); } // tocar el tipo elegido lo quita

@@ -39,7 +39,8 @@ nada de marcos, tramas ni adornos.
 
 - **Fondo** `#0b0a14`, con tres focos difusos (violeta, cian, rosa) que se repiten página abajo cada 1400 px.
 - **Superficies**: blanco translúcido al 7 % y al 11 %. Nunca grises opacos.
-- **Marca**: un degradado de turquesa a lima (`--g1`, `--g2`, `--g3`) con texto oscuro (`--ink`). Solo para la acción principal
+- **Marca**: un degradado claro de rosa a lila a celeste (`--g1`, `--g2`, `--g3`) con texto oscuro (`--ink`). Sustituye al de
+  turquesa a lima, que chocaba con el arte rojo o morado de algunos eventos: este, suave y con varios tonos, va con cualquiera. Solo para la acción principal
   y lo elegido: botón principal, opción activa, pestaña activa, barras de valor, anillo de tiempo. Cambiarlo es tocar esas tres variables y `--halo`.
 - **Rojo** `--live`: solo lo que está en directo y el anillo cuando queda poco.
 - **Tipo**: cada carátula va del color vivo de su tipo, arriba, a violeta, abajo. Todas acaban en la misma noche.
@@ -73,8 +74,9 @@ La profundidad es luz, no sombra gris:
 - **Carátula** (`.tile`): 4:5, radio 24 px; el Pokémon (render grande) asoma por arriba; el variocolor lleva un destello fijo.
 - **Tarjeta de evento** (`.card`): 16:10, radio 26 px, arte a sangre, etiqueta oscura, anillo abajo a la derecha.
 - **Fila de jefe** (`.brow`): luz del tipo desde la izquierda, jefe grande, la valoración de tu equipo y sus caras debajo.
-- **Valoración del equipo** (`.lv` + texto): cuatro barras de menos a más y dos palabras («Equipo top», «fuerte», «justo»,
-  «flojo»). Sustituye al porcentaje junto a cada jefe; el porcentaje queda solo para cada Pokémon dentro de la ficha del jefe.
+- **Valoración del equipo** (`.gr` + texto): una nota de clasificación en una ficha de color (S dorada, A verde, B azul,
+  C gris) y dos palabras («Equipo élite», «bueno», «normal», «débil»). Sustituye al porcentaje y, después, a las cuatro barras
+  (parecían la señal del wifi); el porcentaje queda solo para cada Pokémon dentro de la ficha del jefe.
 - **Selector de Gestión** (`.seg`): una cápsula con tres opciones; la elegida lleva el degradado.
 - **Pestañas**: cápsula flotante oscura; la marca de la pestaña elegida se desliza de casilla en casilla.
 - **Ficha de un Pokémon tuyo**: él a 240 px sobre un foco del color de su tipo, nombre y etiquetas centrados, una banda con

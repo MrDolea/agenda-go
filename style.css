@@ -1,5 +1,6 @@
 /* Agenda GO · «Luz»: una noche con luces de color. La luz sale del contenido: del arte de cada evento y del tipo de cada Pokémon.
-   Un degradado de marca (turquesa a lima) para la acción principal y lo elegido; rojo solo para lo que está en directo.
+   Un degradado de marca (rosa, lila y celeste, claros: se llevan bien con el arte de cualquier evento) para la acción principal
+   y lo elegido; rojo solo para lo que está en directo.
    Para cambiar el color de los botones basta con tocar --g1, --g2, --g3 y --halo. */
 :root {
   --bg: #0b0a14;
@@ -10,12 +11,12 @@
   --mu: rgba(255, 255, 255, .72);
   --ln: rgba(255, 255, 255, .12);
   --live: #ff2d55;
-  --ink: #04161c;
-  --g1: #19d3ff;
-  --g2: #2fe6a8;
-  --g3: #b8f53d;
+  --ink: #130f2b;
+  --g1: #ffa6e3;
+  --g2: #b5aaff;
+  --g3: #84e3ff;
   --grad: linear-gradient(100deg, var(--g1), var(--g2) 55%, var(--g3));
-  --halo: rgba(47, 230, 168, .55);
+  --halo: rgba(181, 170, 255, .55);
   --pad: 18px;
   --r: 24px;
   --r2: 18px;
@@ -32,6 +33,9 @@
 * { margin: 0; }
 [hidden] { display: none !important; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
+/* Nada ensancha la página. La pantalla nueva entra desplazada 16 px y, sin este recorte, la ensanchaba un momento:
+   la barra de abajo, que es fija, se estiraba con ella y se salía por los bordes. */
+html, body { overflow-x: clip; }
 body {
   font: 500 14px/1.35 system-ui, sans-serif;
   font-family: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -140,12 +144,12 @@ html.dt, html.dt body { overflow: hidden; }
 /* El variocolor: un destello fijo le cruza la ficha. */
 .tile.shiny::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(115deg, transparent 34%, rgba(255, 255, 255, .42) 47%, transparent 60%); }
 
-/* Lo fuerte que es tu equipo contra un jefe: cuatro barras, de menos a más; el color dice lo mismo que las palabras de al lado. */
-.lv { --off: rgba(255, 255, 255, .3); --c: #ff7a4d; --b2: var(--off); --b3: var(--off); --b4: var(--off); flex: none; display: inline-block; width: 19px; height: 12px; margin-right: 6px; vertical-align: -1px;
-  background: linear-gradient(var(--c) 0 0) 0 100% / 4px 5px, linear-gradient(var(--b2) 0 0) 5px 100% / 4px 7px, linear-gradient(var(--b3) 0 0) 10px 100% / 4px 10px, linear-gradient(var(--b4) 0 0) 15px 100% / 4px 12px; background-repeat: no-repeat; }
-.lv.l2 { --c: #ffc93d; --b2: var(--c); }
-.lv.l3 { --c: var(--g2); --b2: var(--c); --b3: var(--c); }
-.lv.l4 { --c: var(--g3); --b2: var(--c); --b3: var(--c); --b4: var(--c); }
+/* Lo fuerte que es tu equipo contra un jefe: una nota de clasificación (S, A, B, C) en una ficha; el color dice lo mismo que la letra. */
+.gr { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 7px; border-radius: 7px; background: rgba(255, 255, 255, .24); color: var(--tx); font-style: normal; font-weight: 800; font-size: 12px; line-height: 1; }
+.gr.s { background: linear-gradient(135deg, #ffe98a, #ffab2e); color: #2a1500; box-shadow: 0 0 14px -3px rgba(255, 190, 60, .9); }
+.gr.a { background: #6df0a6; color: #06240f; }
+.gr.b { background: #86c8ff; color: #061a2e; }
+.tile .gr { width: 16px; height: 16px; margin-right: 5px; border-radius: 5px; font-size: 10px; vertical-align: top; }
 .tr { display: inline-flex; align-items: center; font-weight: 800; }
 .tr > span { margin-right: 10px; font-weight: 600; color: var(--mu); }
 
@@ -250,6 +254,9 @@ html.dt, html.dt body { overflow: hidden; }
 .fan .tile:nth-child(1) { rotate: -9deg; translate: 22px 14px; }
 .fan .tile:nth-child(2) { z-index: 1; box-shadow: 0 0 0 3px #fff, 0 0 34px -4px color-mix(in oklab, var(--tc) 80%, transparent); }
 .fan .tile:nth-child(3) { rotate: 9deg; translate: -22px 14px; }
+/* La carátula del centro tapa el borde de las otras dos: sus datos van al lado que queda a la vista. */
+.fan .tile:nth-child(1) .r { right: auto; left: 9px; }
+.fan .tile:nth-child(3) .m { text-align: right; }
 .fresh { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px var(--pad) 14px; padding: 6px 6px 6px 18px; border-radius: 999px; background: var(--s1); font-weight: 600; font-size: 14px; color: var(--mu); }
 .fresh .btn { flex: none; min-height: 44px; font-size: 14px; }
 /* Qué hacer con cada uno: una cápsula con tres opciones; la elegida se desliza de una a otra. */
@@ -259,7 +266,7 @@ html.dt, html.dt body { overflow: hidden; }
 .seg b { min-width: 22px; padding: 0 6px; border-radius: 11px; background: rgba(255, 255, 255, .14); font-size: 12px; line-height: 22px; text-align: center; }
 .seg [aria-selected='true'] { background: var(--grad); color: var(--ink); box-shadow: 0 0 22px -6px var(--halo); }
 .seg [aria-selected='true'] span { color: inherit; }
-.seg [aria-selected='true'] b { background: rgba(4, 22, 28, .16); }
+.seg [aria-selected='true'] b { background: rgba(19, 15, 43, .16); }
 .tp { position: relative; z-index: 1; display: flex; gap: 8px; overflow-x: auto; margin-block: -12px; padding: 16px var(--pad) 26px; scrollbar-width: none; }
 .tp button { flex: none; width: 50px; height: 50px; display: grid; place-items: center; border-radius: 50%; background: var(--s1); opacity: .66; transition: opacity .2s, transform .5s var(--sp); }
 .tp [aria-pressed='true'] { opacity: 1; background: #fff; box-shadow: 0 0 22px -4px rgba(255, 255, 255, .6); }
