@@ -226,6 +226,22 @@ class ReaderTest {
         assertEquals(at, read(page).seen!!.at) // la cabecera dice dónde está el nombre
     }
 
+    /** El almacén deslizándose: cuánto se ha movido de una imagen a la siguiente, para que cada marca vaya con su Pokémon. */
+    @Test fun mideCuantoSeDeslizaElAlmacen() {
+        val noise = kotlin.random.Random(7).let { r -> IntArray(4096) { r.nextInt(256) } }
+        // Una pantalla con dibujo: cada columna, a tramos de siete píxeles de un gris cualquiera. `d` la baja; `other` la cambia entera.
+        fun screen(d: Int, other: Int = 0) = Reader.lanes(w, h, null) { x, y, to, at, n ->
+            for (i in 0 until n) to[at + i] = noise[x * 31 + Math.floorDiv(y + i - d, 7) * 17 + other and 4095] * 0x010101
+        }
+        val a = screen(0)
+        assertEquals(0, Reader.shift(a, screen(0), w, h))
+        assertEquals(37, Reader.shift(a, screen(37), w, h)) // ha bajado
+        assertEquals(-120, Reader.shift(a, screen(-120), w, h)) // ha subido
+        assertEquals(-5, Reader.shift(a, screen(-5), w, h, listOf(162, 518, 875))) // sin mirar por donde van las marcas
+        assertNull(Reader.shift(a, screen(700), w, h)) // demasiado de golpe para medirlo
+        assertNull(Reader.shift(a, screen(0, 99), w, h)) // otra pantalla
+    }
+
     @Test fun sabeCualesDelAlmacenEstanGuardados() {
         fun tile(name: String, cp: Int, shiny: Boolean = false) = Tile(name, cp, shiny, false, 0, 0)
         Scans.setKnown("2150|130|Bulbasaur|1\n1800|110|Rhyperior|0\n900|80|Eevee\n700|60|Raichu (Alolan)|0")

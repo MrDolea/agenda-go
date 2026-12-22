@@ -199,6 +199,11 @@ object Scans {
             .put("lines", JSONArray(lines.map { JSONArray(listOf(it.text, it.l, it.t, it.r, it.b)) }))
     }
 
+    /** Apunta algo que ha pasado, sin más detalle, para el diagnóstico. */
+    @Synchronized fun tally(what: String) {
+        reasons.merge(what, 1, Int::plus)
+    }
+
     @Synchronized fun fail(what: String) {
         frames++
         error = what
@@ -371,7 +376,10 @@ private class Frame(c: Context, private val w: Int, private val h: Int) : View(c
  * con la valoración abierta, la ficha que ve dos veces seguidas igual se guarda y el móvil vibra.
  * Con el almacén delante, pone una marca sobre cada Pokémon.
  * Leer una pantalla tarda medio segundo o más. Para no ir con ese retraso, veinte veces por segundo se compara un resumen de la imagen
- * con el de la anterior: en cuanto algo se mueve, las marcas o el marco se quitan, y se vuelven a poner cuando se ha leído lo nuevo.
+ * con el de la anterior: en cuanto la ficha cambia, el marco se quita, y se vuelve a poner cuando se ha leído lo nuevo.
+ * Las marcas del almacén van con la lista: de imagen en imagen se mide cuánto se ha deslizado y cada marca se corre lo mismo,
+ * así que sigue sobre su Pokémon; los que entran en pantalla reciben la suya cuando se leen. Si la lista va tan rápido
+ * que no se puede medir, las marcas se quitan hasta la siguiente lectura.
  * Las imágenes se leen en el propio móvil y se descartan al momento; no se guardan ni salen de él.
  */
 class ScanService : Service() {
@@ -387,7 +395,18 @@ class ScanService : Service() {
     private var seen: Scan? = null
     private var last: Seen? = null
     private var tiles = emptyList<Tile>() // el almacén que hay delante, si lo hay
-    private var still = false // ¿está quieto? Mientras se desliza no se marca: las marcas irían a donde ya no está cada Pokémon
+    private var still = false // ¿se sabe dónde está ahora cada casilla leída? Si no, no se marca: las marcas irían a donde ya no está cada Pokémon
+    private var pins = emptyList<Mark>() // las marcas del almacén, donde se leyeron
+    private var lanes: IntArray? = null // unas franjas de la última imagen (ver Reader.lanes): con las de la anterior se mide cuánto se ha deslizado el almacén
+    private var worn: IntArray? = null // las de la imagen anterior, para usar su sitio con la siguiente
+    private var scroll = 0 // lo que lleva deslizado el almacén, en píxeles, sumando lo medido de imagen en imagen
+    private var era = 0 // sube cada vez que no se ha podido medir: de lo leído antes ya no se sabe dónde está
+    private var base = 0 // el valor de `scroll` con el que las marcas están donde dice `pins`
+    private var shot = 0 // el de la imagen que se está leyendo
+    private var shotEra = -1 // y su `era`; -1 si entonces no se seguía la lista
+    private var going = 0 // lo último que se ha medido: negativo, la lista sube
+    private var shotUp = false // ¿subía la lista al coger la imagen que se está leyendo?
+    private var came = 0L // cuándo llegó la última imagen
     private var listed = emptyList<Tile>() // el último almacén visto: dice si es variocolor el Pokémon que se abra desde él
     private var shown = emptyList<Mark>()
     private var width = 0
@@ -416,7 +435,8 @@ class ScanService : Service() {
             } catch (e: Exception) {
                 Scans.fail(e.toString())
             }
-            if (projection != null) handler.postDelayed(this, 50)
+            // Con el almacén delante se mira a cada imagen del juego: las marcas van con la lista, y a saltos se quedarían atrás.
+            if (projection != null) handler.postDelayed(this, if (tiles.isEmpty()) 50 else 16)
         }
     }
 
@@ -470,6 +490,7 @@ class ScanService : Service() {
         }
         val img = images?.acquireLatestImage()
         if (img == null) { // nada nuevo desde el último vistazo: la pantalla está quieta
+            if (tiles.isNotEmpty() && now - came < 50) return // con el almacén se mira más a menudo de lo que llegan las imágenes: una vez sin imagen no es estar quieta
             if (busy) return
             if (unread) return read(true)
             val added = seen?.let(::save) == true // lo último leído sigue delante, quieto
@@ -492,29 +513,45 @@ class ScanService : Service() {
         } finally {
             img.close()
         }
+        came = now
         unread = true
+        val prev = lanes
+        val strips = Reader.lanes(width, height, worn) { x, y, to, at, n -> bmp.getPixels(to, at, 1, x, y, 1, n) }
+        lanes = strips
+        worn = prev
         val s = Reader.sign(width, height) { x, y -> bmp.getPixel(x, y) }
         val xs = tiles.map { it.x }
         val moved = sig?.let { Reader.moved(it, s, width, xs) } ?: false
         sig = s
         if (busy && moved) stirred = true
         if (tiles.isNotEmpty() && gate) { // el almacén
-            if (readSig?.let { Reader.moved(it, s, width, xs) } == false) {
-                // La misma pantalla que ya se leyó: lo único nuevo son las marcas recién pintadas. No hace falta leerla otra vez.
-                if (busy) return
+            // Lo que se ha deslizado la lista desde la imagen anterior. Si no se puede medir, de lo leído ya no se sabe dónde está.
+            val d = prev?.let { Reader.shift(it, strips, width, height, xs) }
+            if (d == null) era++ else scroll += d
+            going = d ?: 0
+            Scans.tally(if (d == null) "lista perdida" else "lista seguida")
+            val same = readSig?.let { Reader.moved(it, s, width, xs) } == false
+            if (same && !busy) {
+                // La misma pantalla que ya se leyó: lo único nuevo son las marcas recién pintadas. No hace falta leerla otra vez,
+                // y cada casilla está justo donde se leyó.
                 unread = false
                 moving = 0
-                if (!still) {
+                if (!still || scroll != base) {
+                    scroll = base
                     still = true
-                    mark()
+                    mark(true)
                 }
                 return
             }
-            if (still) { // ya no es la pantalla que se leyó: fuera las marcas, sin esperar; sus Pokémon ya no están donde estaban
-                still = false
-                mark()
-            }
-            if (moved) {
+            if (d == null) { // fuera las marcas, sin esperar: sus Pokémon ya no están donde estaban
+                if (still) {
+                    still = false
+                    mark()
+                }
+            } else if (still && d != 0) mark(true) // las marcas, con la lista
+            if (same) return // se está leyendo; cuando acabe se verá
+            if (d != null) moving = 0 // mientras se pueda seguir se lee sin parar: así reciben su marca los que van entrando
+            else if (moved) {
                 if (moving == 0L) moving = now
                 if (now - moving < 350) return // se espera a que pare. Si no para, se lee igual: puede que ya sea otra pantalla
             }
@@ -544,6 +581,9 @@ class ScanService : Service() {
         stirred = false
         moving = 0
         began = SystemClock.uptimeMillis()
+        shot = scroll
+        shotEra = if (tiles.isNotEmpty() && gate) era else -1
+        shotUp = shotEra >= 0 && !quiet && going < 0
         val id = ++turn
         val s = sig
         ocr.process(InputImage.fromBitmap(bmp, 0)).addOnCompleteListener(back) { task ->
@@ -575,16 +615,34 @@ class ScanService : Service() {
             val exact = grid.size == tiles.size && grid.indices.all { grid[it].cp == tiles[it].cp && abs(grid[it].y - tiles[it].y) <= 2 }
             fooled = if (gone && exact) fooled + 1 else 0
             if (fooled >= 3) gate = false
-            still = if (gate) !gone else grid.size == tiles.size && grid.indices.all { grid[it].cp == tiles[it].cp && abs(grid[it].y - tiles[it].y) < h / 100 }
+            // ¿Se sabe dónde están ahora estas casillas? Si la lista se ha podido seguir desde que se cogió la imagen, sí: donde se leyeron más lo deslizado.
+            val live = if (shotEra < 0) !gone else era == shotEra
+            // Las marcas que ya había, puestas donde estaban al coger esta imagen. Sirven para completar la lectura.
+            val old = if (gate && live && still && shotEra >= 0) pins.map { it.copy(y = it.y + shot - base) }.filter { it.y in h / 5 until h } else emptyList()
+            fun near(a: Mark, b: Mark) = abs(a.x - b.x) < w / 10 && abs(a.y - b.y) < h / 20
+            val fresh = grid.map { Mark(it.x, it.y, Scans.knows(it)) }
+            pins = fresh.mapNotNull { n ->
+                val before = old.find { near(it, n) }
+                when {
+                    n.saved || before?.saved == true -> n.copy(saved = true) // una vez visto como guardado, lo sigue siendo mientras no se pierda la lista
+                    // Con la lista subiendo, la marca de la fila de arriba va algo atrasada y puede tapar media cifra del PC de esta,
+                    // que entonces se lee mal: un «sin guardar» nuevo en ese caso no se da por bueno; espera a una lectura limpia.
+                    before != null || !shotUp || old.none { abs(it.x - n.x) < w / 10 && n.y - it.y in h / 20..h / 4 } -> n
+                    else -> null
+                }
+            } + old.filter { o -> fresh.none { near(it, o) } } // las que esta lectura no ha visto (a medio salir, o tapadas) conservan su marca
+            base = shot
+            still = if (gate) live else grid.size == tiles.size && grid.indices.all { grid[it].cp == tiles[it].cp && abs(grid[it].y - tiles[it].y) < h / 100 }
             tiles = grid
             listed = grid
             readSig = s
             seen = null
             forget()
-            mark()
+            mark(gate) // tal cual se ha leído: lo que llevaran de desvío las marcas que venían siguiendo a la lista se corrige aquí
             return false
         }
         tiles = emptyList()
+        pins = emptyList()
         readSig = null
         val band = whiteText(bmp, w, h)
         ocr.process(InputImage.fromBitmap(band, 0)).addOnCompleteListener(back) { task ->
@@ -670,11 +728,15 @@ class ScanService : Service() {
     }
 
     /** Pinta lo que toca según lo último visto: el marco de la ficha o las marcas del almacén. */
-    private fun mark() {
+    private fun mark(exact: Boolean = false) {
         val state = last?.let { if (Scans.knows(it)) 2 else 1 } ?: 0
-        val marks = if (still) tiles.map { Mark(it.x, it.y, Scans.knows(it)) } else emptyList()
+        val slid = scroll - base
+        // Por arriba, la cabecera del almacén tapa la lista: la marca que se mete debajo se quita.
+        val marks = if (still) pins.mapNotNull { if (it.y + slid in height / 5 until height) it.copy(y = it.y + slid) else null } else emptyList()
         // Las marcas que ya están puestas se dejan donde están si la lectura solo baila unos píxeles: repintarlas daría otra imagen que leer, sin fin.
-        val same = marks.size == shown.size && marks.indices.all { marks[it].saved == shown[it].saved && abs(marks[it].x - shown[it].x) < width / 50 && abs(marks[it].y - shown[it].y) < height / 100 }
+        // `exact`: no es una lectura que baila, es la lista que se ha movido; se repintan aunque sea un píxel.
+        val slack = if (exact) 1 else height / 100
+        val same = marks.size == shown.size && marks.indices.all { marks[it].saved == shown[it].saved && abs(marks[it].x - shown[it].x) < width / 50 && abs(marks[it].y - shown[it].y) < slack }
         if (state == Scans.state && same) return
         Scans.state = state
         Scans.marks = marks.size
